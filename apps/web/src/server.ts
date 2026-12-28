@@ -33,16 +33,35 @@ import {
   type StripeEvent,
   verifyWebhook,
 } from "#/lib/billing";
-import { trackServer } from "#/server/analytics";
+import { analyticsConfigured, trackServer } from "#/server/analytics";
 import { billingVars } from "#/server/billing-env";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", clerkMiddleware());
 
-app.get("/api/health", (c) => {
+// What a deploy needs to know in one call: the database answers, which
+// optional pieces are wired (never their values), and whether the dev login
+// is on, which it must not be anywhere deployed.
+app.get("/api/health", async (c) => {
   const auth = getAuth(c);
-  return c.json({ status: "ok", userId: auth?.userId ?? null });
+  let db: "ok" | "error" = "ok";
+  try {
+    await withDb(c.env.MONGODB_URI, (handle) => handle.command({ ping: 1 }));
+  } catch {
+    db = "error";
+  }
+  const vars = billingVars();
+  const body = {
+    analytics: analyticsConfigured(),
+    billing: vars.secretKey !== null && vars.webhookSecret !== null,
+    db,
+    devLogin: Boolean(c.env.DEV_LOGIN_EMAIL),
+    media: typeof c.env.MEDIA !== "undefined",
+    status: db === "ok" ? "ok" : "degraded",
+    userId: auth?.userId ?? null,
+  };
+  return c.json(body, db === "ok" ? 200 : 503);
 });
 
 // One-click dev login: mints a one-time Clerk sign-in token for the dev user

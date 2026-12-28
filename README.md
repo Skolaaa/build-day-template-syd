@@ -145,8 +145,16 @@ absence is what disables the dev-login route.
 bun run deploy
 ```
 
-Open `/api/health` on the printed URL: it answers `{"status":"ok"}`. This
-deploys the **text-only** journal, which works on any Cloudflare account.
+Open `/api/health` on the printed URL. It pings the database and says which
+optional pieces are wired, never their values:
+
+```json
+{"status":"ok","db":"ok","media":true,"billing":false,"analytics":false,"devLogin":false,"userId":null}
+```
+
+`status` is `degraded` (HTTP 503) when MongoDB does not answer; `devLogin`
+must be `false` on anything deployed. This deploys the **text-only**
+journal, which works on any Cloudflare account.
 
 ### 5. Media (optional): R2 for video and photos
 

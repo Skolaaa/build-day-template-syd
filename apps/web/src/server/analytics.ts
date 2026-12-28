@@ -18,6 +18,11 @@ function optional(name: string): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+/** True when the Worker has a key to send its events with. */
+export function analyticsConfigured(): boolean {
+  return optional("POSTHOG_KEY") !== null;
+}
+
 /** Sends one event for a reader. Never throws; a lost event is not worth a 500. */
 export async function trackServer(
   userId: string,
