@@ -14,6 +14,7 @@ export function MobileTabBar() {
     <nav
       aria-label="Journal"
       className="fixed inset-x-0 bottom-0 z-40 border-rule border-t bg-paper/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      data-mobile-tabs=""
     >
       <ul className="m-0 flex list-none items-stretch justify-around p-0">
         {TABS.map(({ icon: Icon, label, to }) => (

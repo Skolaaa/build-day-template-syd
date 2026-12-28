@@ -1429,6 +1429,16 @@
   opacity: 0;
 }
 
+/* While a book is in hand the phone's tab bar steps aside for the book's own. */
+[data-mobile-tabs] {
+  transition: opacity 0.2s ease;
+}
+
+.has-open-book [data-mobile-tabs] {
+  pointer-events: none;
+  opacity: 0;
+}
+
 /* The bar along the foot: put it back, the pages, the whole volume, sound. */
 .shelf-bar {
   position: absolute;

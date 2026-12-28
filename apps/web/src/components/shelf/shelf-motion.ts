@@ -4,7 +4,7 @@
 // chosen book flies out, turns to face you, opens, and goes back into its
 // own gap. React owns the markup; this owns where it is from frame to frame.
 
-import type { Volume } from "@repo/mongo/shared";
+import type { Volume, VolumeLeaves } from "@repo/mongo/shared";
 import {
   type RefObject,
   useCallback,
@@ -46,6 +46,9 @@ const LANDED = 0.006;
 const LANDED_SPEED = 0.25;
 /** How long after a finger chooses a book that the browser's click is ignored. */
 const CLICK_MUTE_MS = 500;
+/** A trackpad swept this far sideways turns a page; then it rests a moment. */
+const WHEEL_TO_TURN = 90;
+const WHEEL_REST_MS = 420;
 /** Under reduced motion the book fades instead; this is the fade. */
 const FADE_MS = 210;
 /** The bar comes in over the last stretch of the way out. */
@@ -215,6 +218,8 @@ export class ShelfMotion {
   private scrub: Scrub | null = null;
   private section: HTMLElement | null = null;
   private stage: HTMLElement | null = null;
+  private wheelSum = 0;
+  private wheelRestUntil = 0;
 
   // -------------------------------------------------------------- the shelf
 
@@ -884,6 +889,7 @@ export class ShelfMotion {
       listen(stage, "pointermove", this.onStageMove),
       listen(stage, "pointerup", this.onStageUp),
       listen(stage, "pointercancel", this.onStageUp),
+      listen(stage, "wheel", this.onWheel),
     ];
     this.syncStage();
     this.fadeIn();
@@ -923,8 +929,30 @@ export class ShelfMotion {
     }
   }
 
+  /** A trackpad swept sideways across the open book turns its pages. */
+  private readonly onWheel = (event: WheelEvent) => {
+    if (!this.active || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+      return;
+    }
+    const now = performance.now();
+    if (now < this.wheelRestUntil) {
+      return;
+    }
+    this.wheelSum += event.deltaX;
+    if (Math.abs(this.wheelSum) < WHEEL_TO_TURN) {
+      return;
+    }
+    const direction = this.wheelSum > 0 ? 1 : -1;
+    this.wheelSum = 0;
+    this.wheelRestUntil = now + WHEEL_REST_MS;
+    if (direction > 0 || this.active.motion.page > 0) {
+      this.go(direction);
+    }
+  };
+
   /** Everything but the stage is inert while a book is in hand. */
   private setInert(on: boolean): void {
+    document.documentElement.classList.toggle("has-open-book", on);
     for (const child of document.body.children) {
       if (!(child instanceof HTMLElement) || child.tagName === "SCRIPT") {
         continue;
@@ -1131,10 +1159,21 @@ export class ShelfMotion {
 /** A book that is out of the shelf: what React renders for it. */
 export interface FlyerState {
   focus: boolean;
+  /** Pages supplied with the book instead of fetched: the door's samples. */
+  given?: VolumeLeaves;
   key: string;
   page: number;
   pages: number;
+  /** A sample book: its ways out lead to sign-in. */
+  sample?: boolean;
   volume: Volume;
+}
+
+export interface ShelfMotionOptions {
+  /** Pages for a book that has none behind it; makes every book a sample. */
+  leavesFor?: (volume: Volume) => VolumeLeaves;
+  /** Called when a book is pointed at, so its pages can be fetched ahead. */
+  onPoint?: (key: string) => void;
 }
 
 export interface ShelfMotionHandle {
@@ -1156,36 +1195,48 @@ export interface ShelfMotionHandle {
 export function useShelfMotion(
   ref: RefObject<HTMLElement | null>,
   volumes: Volume[],
-  enabled: boolean
+  enabled: boolean,
+  options: ShelfMotionOptions = {}
 ): ShelfMotionHandle {
   const [controller, setController] = useState<ShelfMotion | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
   const [flyers, setFlyers] = useState<FlyerState[]>([]);
   const volumesRef = useRef(volumes);
   const flyersRef = useRef(flyers);
+  const optionsRef = useRef(options);
   useEffect(() => {
     volumesRef.current = volumes;
     flyersRef.current = flyers;
+    optionsRef.current = options;
   });
 
-  const open = useCallback(
-    (volume: Volume, viaKeyboard: boolean) => {
+  // Takes a book out, or brings one back that is on its way home.
+  const takeOut = useCallback(
+    (motion: ShelfMotion | null, volume: Volume, viaKeyboard: boolean) => {
       const key = volume.periodKey;
       if (flyersRef.current.some((flyer) => flyer.key === key)) {
-        controller?.reopen(key, viaKeyboard);
+        motion?.reopen(key, viaKeyboard);
         return;
       }
+      const { leavesFor } = optionsRef.current;
       const state: FlyerState = {
         focus: viaKeyboard,
+        given: leavesFor?.(volume),
         key,
         page: 0,
         pages: volume.entries,
+        sample: leavesFor !== undefined,
         volume,
       };
       flyersRef.current = [...flyersRef.current, state];
       setFlyers(flyersRef.current);
     },
-    [controller]
+    []
+  );
+  const open = useCallback(
+    (volume: Volume, viaKeyboard: boolean) =>
+      takeOut(controller, volume, viaKeyboard),
+    [controller, takeOut]
   );
 
   useEffect(() => {
@@ -1194,25 +1245,17 @@ export function useShelfMotion(
       return;
     }
     const motion = new ShelfMotion();
-    motion.onPoint = setPointed;
+    motion.onPoint = (key) => {
+      setPointed(key);
+      if (key) {
+        optionsRef.current.onPoint?.(key);
+      }
+    };
     motion.onOpen = (key, viaKeyboard) => {
       const volume = volumesRef.current.find((v) => v.periodKey === key);
-      if (!volume) {
-        return;
+      if (volume) {
+        takeOut(motion, volume, viaKeyboard);
       }
-      if (flyersRef.current.some((flyer) => flyer.key === key)) {
-        motion.reopen(key, viaKeyboard);
-        return;
-      }
-      const state: FlyerState = {
-        focus: viaKeyboard,
-        key,
-        page: 0,
-        pages: volume.entries,
-        volume,
-      };
-      flyersRef.current = [...flyersRef.current, state];
-      setFlyers(flyersRef.current);
     };
     const detach = motion.attach(section);
     setController(motion);
@@ -1222,7 +1265,7 @@ export function useShelfMotion(
       setFlyers([]);
       flyersRef.current = [];
     };
-  }, [enabled, ref]);
+  }, [enabled, ref, takeOut]);
 
   // The rows can change with the width or the order setting; read them again.
   useEffect(() => {

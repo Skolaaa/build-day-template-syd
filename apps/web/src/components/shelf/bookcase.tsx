@@ -3,6 +3,7 @@ import {
   plural,
   type ShelfOrder,
   type Volume,
+  type VolumeLeaves,
 } from "@repo/mongo/shared";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -20,7 +21,7 @@ import {
   rowSpan,
   type Tally,
 } from "#/lib/shelf-layout";
-import { OpenBook } from "./open-book";
+import { OpenBook, prefetchLeaves } from "./open-book";
 import { useShelfMotion } from "./shelf-motion";
 import { ShelfTag } from "./shelf-tag";
 import { Spine, UnopenedSpine } from "./spine";
@@ -44,6 +45,8 @@ interface BookcaseProps {
   mini?: boolean;
   /** Which year takes the top shelf. */
   order?: ShelfOrder;
+  /** Pages for books with no journal behind them: the door's sample shelf. */
+  sampleLeaves?: (volume: Volume) => VolumeLeaves;
   volumes: Volume[];
 }
 
@@ -52,6 +55,7 @@ export function Bookcase({
   currentPeriodKey,
   mini = false,
   order = "newest",
+  sampleLeaves,
 }: BookcaseProps) {
   const navigate = useNavigate();
   const ref = useRef<HTMLElement>(null);
@@ -74,7 +78,10 @@ export function Bookcase({
   // The full-size shelf is alive: books tip when pointed at and open in
   // place. The settings preview is a picture of the shelf, and a click there
   // goes to the volume's page.
-  const motion = useShelfMotion(ref, volumes, !mini);
+  const motion = useShelfMotion(ref, volumes, !mini, {
+    leavesFor: sampleLeaves,
+    onPoint: sampleLeaves ? undefined : prefetchLeaves,
+  });
   const open = (volume: Volume, viaKeyboard: boolean) => {
     if (mini) {
       navigate({

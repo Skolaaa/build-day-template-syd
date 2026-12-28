@@ -24,6 +24,30 @@ import { getVolumeLeavesFn } from "#/server/journal";
 import type { FlyerState, ShelfMotion } from "./shelf-motion";
 import { bindingFor, SpineFace } from "./spine";
 
+/** Pages already fetched, or on their way, by volume. */
+const leavesCache = new Map<string, Promise<VolumeLeaves>>();
+
+/** The leaves of a volume, fetched once; a failure is forgotten so it can be tried again. */
+export function loadLeaves(periodKey: string): Promise<VolumeLeaves> {
+  const cached = leavesCache.get(periodKey);
+  if (cached) {
+    return cached;
+  }
+  const pending = getVolumeLeavesFn({ data: { periodKey } }).catch(
+    (error: unknown) => {
+      leavesCache.delete(periodKey);
+      throw error;
+    }
+  );
+  leavesCache.set(periodKey, pending);
+  return pending;
+}
+
+/** Fetches a volume's pages ahead of time, so a pointed-at book opens on them at once. */
+export function prefetchLeaves(periodKey: string): void {
+  loadLeaves(periodKey).catch(() => undefined);
+}
+
 interface OpenBookProps {
   controller: ShelfMotion;
   currentYear: number;
@@ -122,7 +146,12 @@ export function OpenBook({
         >
           <ChevronRight aria-hidden="true" />
         </button>
-        {current ? (
+        {current?.sample ? (
+          <Link className="shelf-bar-button" to="/login">
+            Start your own shelf
+          </Link>
+        ) : null}
+        {current && !current.sample ? (
           <Link
             className="shelf-bar-button"
             params={{ periodKey: current.key }}
@@ -168,7 +197,7 @@ function Flyer({
   onPages,
   state,
 }: FlyerProps) {
-  const { focus, key, page, pages, volume } = state;
+  const { focus, given, key, page, pages, sample, volume } = state;
   const ref = useRef<HTMLDivElement>(null);
   const [data, setData] = useState<VolumeLeaves | null>(null);
   const [failed, setFailed] = useState(false);
@@ -178,8 +207,11 @@ function Flyer({
   });
 
   useEffect(() => {
+    if (given) {
+      return;
+    }
     let wanted = true;
-    getVolumeLeavesFn({ data: { periodKey: key } })
+    loadLeaves(key)
       .then((leaves) => {
         if (wanted) {
           setData(leaves);
@@ -193,13 +225,14 @@ function Flyer({
     return () => {
       wanted = false;
     };
-  }, [key]);
+  }, [key, given]);
 
+  const leavesData = given ?? data;
   useEffect(() => {
-    if (data && data.leaves.length !== pages) {
-      onPages(key, data.leaves.length);
+    if (leavesData && leavesData.leaves.length !== pages) {
+      onPages(key, leavesData.leaves.length);
     }
-  }, [data, key, pages, onPages]);
+  }, [leavesData, key, pages, onPages]);
 
   // The book leaves the shelf the moment its markup is on the page.
   useLayoutEffect(() => {
@@ -251,12 +284,13 @@ function Flyer({
       </div>
       {mounted.map((index) => (
         <LeafEl
-          data={data}
+          data={leavesData}
           failed={failed}
           index={index}
           key={index}
           page={page}
           pages={pages}
+          sample={sample === true}
           volume={volume}
         />
       ))}
@@ -285,11 +319,21 @@ interface LeafElProps {
   index: number;
   page: number;
   pages: number;
+  /** The door's sample shelf: the ways out lead to sign-in. */
+  sample: boolean;
   volume: Volume;
 }
 
 /** A leaf has two faces: a page on the front, and on the back the day's picture. */
-function LeafEl({ data, failed, index, page, pages, volume }: LeafElProps) {
+function LeafEl({
+  data,
+  failed,
+  index,
+  page,
+  pages,
+  sample,
+  volume,
+}: LeafElProps) {
   const showing =
     index === BASE_LEAVES + page || index === BASE_LEAVES + page - 1;
   const number = index - BASE_LEAVES;
@@ -297,7 +341,14 @@ function LeafEl({ data, failed, index, page, pages, volume }: LeafElProps) {
   let front: React.ReactNode = null;
   if (number >= 0) {
     if (leaf) {
-      front = <PageFace leaf={leaf} number={number + 1} pages={pages} />;
+      front = (
+        <PageFace
+          leaf={leaf}
+          number={number + 1}
+          pages={pages}
+          sample={sample}
+        />
+      );
     } else if (failed) {
       front = <PageTrouble volume={volume} />;
     } else {
@@ -308,7 +359,7 @@ function LeafEl({ data, failed, index, page, pages, volume }: LeafElProps) {
   if (index === BASE_LEAVES - 1) {
     back = <Frontispiece calendar={data?.calendar ?? null} volume={volume} />;
   } else if (number >= 0 && number === pages - 1) {
-    back = <Colophon volume={data?.volume ?? volume} />;
+    back = <Colophon sample={sample} volume={data?.volume ?? volume} />;
   } else if (leaf) {
     back = <Print leaf={leaf} />;
   }
@@ -345,10 +396,12 @@ function PageFace({
   leaf,
   number,
   pages,
+  sample,
 }: {
   leaf: Leaf;
   number: number;
   pages: number;
+  sample: boolean;
 }) {
   return (
     <>
@@ -363,9 +416,13 @@ function PageFace({
         <p key={key}>{text}</p>
       ))}
       <footer className="page-foot">
-        <Link params={{ date: leaf.date }} to="/entry/$date">
-          Read the whole day
-        </Link>
+        {sample ? (
+          <Link to="/login">Start your own shelf</Link>
+        ) : (
+          <Link params={{ date: leaf.date }} to="/entry/$date">
+            Read the whole day
+          </Link>
+        )}
         <span>
           {plural(leaf.words, "word")}
           {leaf.tags.length > 0 ? ` · ${leaf.tags.join(" · ")}` : ""}
@@ -548,7 +605,7 @@ function Print({ leaf }: { leaf: Leaf }) {
 }
 
 /** The back of the last leaf: the volume in a line, and the way to all of it. */
-function Colophon({ volume }: { volume: Volume }) {
+function Colophon({ sample, volume }: { sample: boolean; volume: Volume }) {
   const span =
     volume.firstEntry && volume.lastEntry
       ? `${formatShortDate(volume.firstEntry)} to ${formatShortDate(volume.lastEntry)}`
@@ -559,9 +616,13 @@ function Colophon({ volume }: { volume: Volume }) {
         {plural(volume.daysWritten, "day")}, {formatCount(volume.words)} words.
       </p>
       {span ? <p>{span}</p> : null}
-      <Link params={{ periodKey: volume.periodKey }} to="/volume/$periodKey">
-        The whole volume
-      </Link>
+      {sample ? (
+        <Link to="/login">Start your own shelf</Link>
+      ) : (
+        <Link params={{ periodKey: volume.periodKey }} to="/volume/$periodKey">
+          The whole volume
+        </Link>
+      )}
     </div>
   );
 }

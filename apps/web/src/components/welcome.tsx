@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Compass, Film, Library } from "lucide-react";
 import { Bookcase } from "#/components/shelf/bookcase";
 import { Button } from "#/components/ui/button";
+import { sampleDates, sampleLeavesFor } from "#/lib/sample-pages";
 
 /** Fifteen months of a plausible journal, so the door shows what is behind it. */
 const SAMPLE: {
@@ -29,20 +30,26 @@ const SAMPLE: {
   { entries: 16, key: "2025-12", words: 6700 },
 ];
 
-const SAMPLE_VOLUMES: Volume[] = SAMPLE.map((month) => ({
-  color: spineColorFor(month.key),
-  daysWritten: month.entries,
-  entries: month.entries,
-  firstEntry: null,
-  granularity: "month",
-  lastEntry: null,
-  mediaCount: 0,
-  named: month.title !== undefined,
-  periodKey: month.key,
-  subtitle: null,
-  title: month.title ?? periodLabel(month.key),
-  words: month.words,
-}));
+const SAMPLE_VOLUMES: Volume[] = SAMPLE.map((month) => {
+  const volume: Volume = {
+    color: spineColorFor(month.key),
+    daysWritten: month.entries,
+    entries: month.entries,
+    firstEntry: null,
+    granularity: "month",
+    lastEntry: null,
+    mediaCount: 0,
+    named: month.title !== undefined,
+    periodKey: month.key,
+    subtitle: null,
+    title: month.title ?? periodLabel(month.key),
+    words: month.words,
+  };
+  const dates = sampleDates(volume, month.entries);
+  volume.firstEntry = dates[0] ?? null;
+  volume.lastEntry = dates.at(-1) ?? null;
+  return volume;
+});
 
 const PROMISES = [
   {
@@ -91,8 +98,13 @@ export function Welcome() {
         </div>
       </section>
 
-      <div aria-hidden="true" className="mt-12 select-none" inert>
-        <Bookcase currentPeriodKey="2025-12" volumes={SAMPLE_VOLUMES} />
+      {/* A shelf you can try: point at a book, open it, turn its pages. */}
+      <div className="mt-12">
+        <Bookcase
+          currentPeriodKey="2025-12"
+          sampleLeaves={sampleLeavesFor}
+          volumes={SAMPLE_VOLUMES}
+        />
       </div>
 
       <section className="mt-4 grid gap-8 border-rule border-t pt-10 sm:grid-cols-3">
