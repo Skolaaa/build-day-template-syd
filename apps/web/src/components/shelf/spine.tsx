@@ -1,6 +1,4 @@
 import {
-  formatCount,
-  formatShortDate,
   periodLabel,
   periodShortLabel,
   plural,
@@ -13,12 +11,7 @@ import {
   type Volume,
 } from "@repo/mongo/shared";
 import { Plus } from "lucide-react";
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "#/components/ui/hover-card";
+import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 export type SpineKeyHandler = (event: KeyboardEvent<HTMLButtonElement>) => void;
 
@@ -27,8 +20,6 @@ const YEARS_TO_FADE = 6;
 /** Books thicker than this get a rounded back, the way heavy bindings do. */
 const ROUND_BACK_FROM = 56;
 const ROUND_BACK_TO = 96;
-const GLIMPSE_OPEN_MS = 240;
-const GLIMPSE_CLOSE_MS = 80;
 
 /**
  * The custom properties and data attributes that dress one binding. Age
@@ -61,12 +52,11 @@ export function bindingFor(volume: Volume, currentYear: number) {
 interface SpineProps {
   /** The year the reader is in; older volumes fade a little. */
   currentYear: number;
-  /** Show a card about the volume on hover. Off for previews. */
-  glimpse?: boolean;
   /** Position along the whole shelf, for the settle-in stagger. */
   index: number;
   onKeyDown?: SpineKeyHandler;
-  onOpen: () => void;
+  /** Chosen; true when it was by keyboard, so focus can come back to it. */
+  onOpen: (viaKeyboard: boolean) => void;
   volume: Volume;
 }
 
@@ -75,7 +65,6 @@ export function Spine({
   onOpen,
   onKeyDown,
   currentYear,
-  glimpse = true,
   index,
 }: SpineProps) {
   const label = periodLabel(volume.periodKey);
@@ -83,13 +72,16 @@ export function Spine({
   const style = { ...binding.style, "--i": index } as CSSProperties;
   const count = plural(volume.entries, "page");
 
-  const button = (
+  return (
     <button
       aria-label={`Open ${volume.title}${volume.named ? `, ${label}` : ""}, ${count}`}
       className="spine"
       data-foil={binding.foil}
       data-ink={binding.ink}
-      onClick={onOpen}
+      data-key={volume.periodKey}
+      onClick={(event: MouseEvent<HTMLButtonElement>) =>
+        onOpen(event.detail === 0)
+      }
       onKeyDown={onKeyDown}
       style={style}
       type="button"
@@ -97,11 +89,6 @@ export function Spine({
       <SpineFace volume={volume} />
     </button>
   );
-
-  if (!glimpse) {
-    return button;
-  }
-  return <VolumeGlimpse volume={volume}>{button}</VolumeGlimpse>;
 }
 
 /** Titles past this many characters are set a size smaller so they fit. */
@@ -124,58 +111,6 @@ export function SpineFace({ volume }: { volume: Volume }) {
       <span aria-hidden="true" className="spine-band" />
       {face.foot ? <span className="spine-year">{face.foot}</span> : null}
     </>
-  );
-}
-
-/**
- * A card about the book under the pointer: what it is called, how much is
- * in it, and when. After Kibo UI's Glimpse, on shadcn's HoverCard.
- */
-function VolumeGlimpse({
-  volume,
-  children,
-}: {
-  children: ReactNode;
-  volume: Volume;
-}) {
-  const span =
-    volume.firstEntry && volume.lastEntry
-      ? `${formatShortDate(volume.firstEntry)}${
-          volume.firstEntry === volume.lastEntry
-            ? ""
-            : ` to ${formatShortDate(volume.lastEntry)}`
-        }`
-      : null;
-  return (
-    <HoverCard closeDelay={GLIMPSE_CLOSE_MS} openDelay={GLIMPSE_OPEN_MS}>
-      <HoverCardTrigger asChild>{children}</HoverCardTrigger>
-      <HoverCardContent
-        className="w-60 bg-paper-raised ring-rule"
-        side="top"
-        sideOffset={12}
-      >
-        <p className="m-0 truncate font-serif text-[16px] text-ink">
-          {volume.title}
-        </p>
-        {volume.named ? (
-          <p className="m-0 text-[12px] text-ink-faint">
-            {periodLabel(volume.periodKey)}
-          </p>
-        ) : null}
-        {volume.subtitle ? (
-          <p className="m-0 font-serif text-[13px] text-ink-soft italic">
-            {volume.subtitle}
-          </p>
-        ) : null}
-        <p className="m-0 mt-1.5 text-[12.5px] text-ink-soft">
-          {plural(volume.entries, "page")} · {formatCount(volume.words)} words
-          {volume.mediaCount > 0
-            ? ` · ${plural(volume.mediaCount, "clip")}`
-            : ""}
-        </p>
-        {span ? <p className="m-0 text-[12px] text-ink-faint">{span}</p> : null}
-      </HoverCardContent>
-    </HoverCard>
   );
 }
 

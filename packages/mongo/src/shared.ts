@@ -433,9 +433,69 @@ export function excerptOf(body: string, maxLength = 160): string {
   if (plain.length <= maxLength) {
     return plain;
   }
-  const cut = plain.slice(0, maxLength);
+  return cutAtWord(plain, maxLength);
+}
+
+function cutAtWord(text: string, length: number): string {
+  const cut = text.slice(0, length);
   const lastSpace = cut.lastIndexOf(" ");
-  return `${cut.slice(0, lastSpace > 0 ? lastSpace : maxLength)}…`;
+  return `${cut.slice(0, lastSpace > 0 ? lastSpace : length)}…`;
+}
+
+// ----------------------------------------------------------------- leaves
+
+/** How much of a page a leaf of the open book shows before offering the whole day. */
+export const LEAF_CHARS = 720;
+/** With less room than this left on the leaf, a paragraph is not worth starting. */
+const LEAF_FRAGMENT_MIN = 60;
+
+const LINE_MARKER = /^(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/;
+const RULE_LINE = /^(?:-{3,}|\*{3,}|_{3,})$/;
+const IMAGE_SYNTAX = /!\[[^\]]*]\([^)]*\)/g;
+const LINK_SYNTAX = /\[([^\]]*)]\([^)]*\)/g;
+const INLINE_MARKS = /[*_`~]+/g;
+const BLANK_LINES = /\n\s*\n/;
+
+/**
+ * A page's Markdown as plain paragraphs for the leaves of an open book:
+ * headings, quotes and list markers come off, links keep their words,
+ * pictures go (one is printed on the back of the leaf instead), and the
+ * text stops at `maxChars` with an ellipsis.
+ */
+export function plainParagraphs(body: string, maxChars = LEAF_CHARS): string[] {
+  const paragraphs: string[] = [];
+  let used = 0;
+  for (const block of body.split(BLANK_LINES)) {
+    const text = plainBlock(block);
+    if (text.length === 0) {
+      continue;
+    }
+    const room = maxChars - used;
+    if (text.length > room) {
+      if (room >= LEAF_FRAGMENT_MIN) {
+        paragraphs.push(cutAtWord(text, room));
+      } else if (paragraphs.length > 0) {
+        paragraphs[paragraphs.length - 1] = `${paragraphs.at(-1)}…`;
+      }
+      return paragraphs;
+    }
+    paragraphs.push(text);
+    used += text.length;
+  }
+  return paragraphs;
+}
+
+function plainBlock(block: string): string {
+  return block
+    .split("\n")
+    .filter((line) => !RULE_LINE.test(line.trim()))
+    .map((line) => line.trim().replace(LINE_MARKER, ""))
+    .join(" ")
+    .replace(IMAGE_SYNTAX, "")
+    .replace(LINK_SYNTAX, "$1")
+    .replace(INLINE_MARKS, "")
+    .replace(WHITESPACE, " ")
+    .trim();
 }
 
 const WORDS_PER_MINUTE = 220;
@@ -634,6 +694,33 @@ export interface VolumeDetail {
   /** Words written on each day of the period; days without a page are absent. */
   calendar: Record<string, number>;
   entries: EntrySummary[];
+  volume: Volume;
+}
+
+/** The picture on the back of a leaf: the first clip of that day. */
+export interface LeafPrint {
+  caption: string | null;
+  key: string;
+  kind: MediaKind;
+  posterKey: string | null;
+}
+
+/** One page of an open book: a day, cut to what fits on a leaf. */
+export interface Leaf {
+  date: string;
+  mediaCount: number;
+  mood: Mood | null;
+  paragraphs: string[];
+  print: LeafPrint | null;
+  tags: string[];
+  title: string;
+  words: number;
+}
+
+/** A volume as the book that opens on the shelf: its leaves, oldest first. */
+export interface VolumeLeaves {
+  calendar: Record<string, number>;
+  leaves: Leaf[];
   volume: Volume;
 }
 

@@ -500,6 +500,8 @@
   align-items: flex-end;
   min-height: 120px;
   padding: 26px 14px 0;
+  /* A finger slid along the row browses it; up and down still scrolls. */
+  touch-action: pan-y;
   perspective: 900px;
   perspective-origin: 50% 20%;
 }
@@ -673,18 +675,48 @@
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.18);
 }
 
-/* Hover pulls the book toward you: it lifts and tips out at the top, like
-   a finger hooked over the head of the spine. */
-.spine:hover,
+/* Pointing pulls the book toward you: it lifts and tips out at the top, like
+   a finger hooked over the head of the spine. Only a real pointer hovers; a
+   phone's tap must not leave a book stuck out. On a live shelf the controller
+   tips the book on a spring and leans its neighbours; the CSS then only
+   keeps the deeper shadow and brings the book in front of its neighbours. */
+@media (hover: hover) {
+  .spine:hover {
+    --spine-lift: -10px;
+    --spine-tip: -7deg;
+  }
+}
+
 .spine:focus-visible {
   --spine-lift: -10px;
   --spine-tip: -7deg;
+}
+
+.spine:hover,
+.spine:focus-visible,
+.spine[data-tipped] {
   z-index: 2;
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     5px 0 8px -3px rgba(0, 0, 0, 0.35),
     0 22px 24px -16px rgba(0, 0, 0, 0.7);
+}
+
+.bookcase[data-live] .spine {
+  transition: box-shadow 0.28s;
+}
+
+.bookcase[data-live] .spine:hover,
+.bookcase[data-live] .spine:focus-visible {
+  --spine-lift: 0;
+  --spine-tip: 0deg;
+}
+
+/* While its book is out in the reader's hands, the slot keeps the gap. */
+.spine[data-out] {
+  pointer-events: none;
+  opacity: 0;
 }
 
 .spine:focus-visible {
@@ -866,11 +898,17 @@
   width: 26px;
 }
 
-/* Gold foil: the lettering takes a gradient so it catches the light the
-   way stamped gilt does. Pale gold on dark cloth, old gold on pale cloth;
-   a cloth that can take neither keeps plain bold ink. */
-.spine[data-foil] .spine-title,
-.spine[data-foil] .spine-year {
+/* The title and year stamped on an open book's cover; they take the same
+   foil as the spine, so they sit here, before the foil rules. */
+.cover-title {
+  font-family: var(--font-serif);
+  font-size: clamp(28px, calc(var(--H, 600px) * 0.08), 48px);
+  font-weight: 400;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.cover-foot {
   color: transparent;
   text-shadow: none;
   background: linear-gradient(
@@ -885,8 +923,16 @@
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
 
-.spine[data-foil="dark"] .spine-title,
-.spine[data-foil="dark"] .spine-year {
+/* Gold foil: the lettering takes a gradient so it catches the light the
+   way stamped gilt does. Pale gold on dark cloth, old gold on pale cloth;
+   a cloth that can take neither keeps plain bold ink. */
+.spine[data-foil] .spine-title,
+.spine[data-foil] .spine-year,
+.shelf-vol[data-foil] .cover-title,
+.shelf-vol[data-foil] .spine[data-foil="dark"] .spine-title,
+.spine[data-foil="dark"] .spine-year,
+.shelf-vol[data-foil="dark"] .cover-title,
+.shelf-vol[data-foil="dark"] .cover-foot {
   background: linear-gradient(
     180deg,
     #8a6a2a,
@@ -901,7 +947,9 @@
 /* Black foil for a mid-tone cloth that takes neither gold; the highlight
    sits under the letters, the way a blind-stamped edge catches light. */
 .spine[data-foil="black"] .spine-title,
-.spine[data-foil="black"] .spine-year {
+.spine[data-foil="black"] .spine-year,
+.shelf-vol[data-foil="black"] .cover-title,
+.shelf-vol[data-foil="black"] .cover-foot {
   background: linear-gradient(
     180deg,
     #2f2721,
@@ -915,7 +963,9 @@
 
 /* Pewter for a mid-tone cloth whose ink would have been pale. */
 .spine[data-foil="silver"] .spine-title,
-.spine[data-foil="silver"] .spine-year {
+.spine[data-foil="silver"] .spine-year,
+.shelf-vol[data-foil="silver"] .cover-title,
+.shelf-vol[data-foil="silver"] .cover-foot {
   background: linear-gradient(
     180deg,
     #fffdf7,
@@ -934,6 +984,538 @@
 
 .spine[data-ink="dark"] .spine-title {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* ------------------------------------------------------------ open book */
+
+/* The label over a pointed-at book. It follows the finger along a row, so
+   it sits above where the finger is, never under it. */
+.shelf-tag {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  width: max-content;
+  max-width: min(260px, 80vw);
+  padding: 9px 13px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--ink);
+  pointer-events: none;
+  background: var(--paper-raised);
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 8px 24px -8px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+}
+
+.shelf-tag.is-on {
+  opacity: 1;
+}
+
+.shelf-tag b {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.shelf-tag em {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.shelf-tag-line {
+  display: block;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* The stage: the fixed layer a chosen book travels in. It is a dialog, but
+   one with no box of its own; the book and the bar are all there is. */
+.shelf-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  visibility: hidden;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  color: inherit;
+  pointer-events: none;
+  touch-action: none;
+  outline: 0;
+  background: none;
+  border: 0;
+  perspective: 1700px;
+}
+
+.shelf-stage.is-live {
+  visibility: visible;
+}
+
+.shelf-stage.is-open {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.shelf-stage.is-held {
+  cursor: grabbing;
+}
+
+.shelf-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(42, 26, 14, 0.8);
+  opacity: 0;
+}
+
+.dark .shelf-scrim {
+  background: rgba(6, 4, 3, 0.87);
+}
+
+/* The book in your hands: boards, the block's edges, the spine and the
+   leaves, all placed in three dimensions by the controller each frame. */
+.shelf-vol {
+  position: absolute;
+  top: 0;
+  left: 0;
+  user-select: none;
+  transform-style: preserve-3d;
+}
+
+.shelf-vol > * {
+  position: absolute;
+}
+
+.vol-back {
+  inset: -3px -4px -3px 0;
+  background: var(--spine-color);
+  border-radius: 2px 5px 5px 2px;
+}
+
+.vol-edge {
+  background: repeating-linear-gradient(90deg, #efe5cf 0 2px, #cfc1a2 2px 3px);
+}
+
+.vol-edge-h {
+  background: repeating-linear-gradient(#efe5cf 0 2px, #cfc1a2 2px 3px);
+}
+
+/* The spine is the shelf's own, scaled up to the book: the title and foil
+   are the ones the reader knows from the shelf. */
+.shelf-vol .spine {
+  position: absolute;
+  cursor: default;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  filter: none;
+  transform-origin: center;
+  transition: none;
+}
+
+.leaf {
+  inset: 0;
+  transform-origin: left;
+  transform-style: preserve-3d;
+}
+
+.leaf-cover {
+  inset: -3px -4px -3px 0;
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+}
+
+.face-back {
+  transform: rotateY(180deg);
+}
+
+/* Paper is paper, by day and by night: the page keeps its own colour under
+   the lamp rather than taking the theme. */
+.page {
+  display: flex;
+  flex-direction: column;
+  padding: 9% 9% 8% 12%;
+  font-family: var(--font-serif);
+  color: #2b2520;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(90, 60, 26, 0.33),
+      rgba(90, 60, 26, 0.07) 7%,
+      transparent 16%
+    ),
+    #fbf6ea;
+  border-radius: 0 3px 3px 0;
+}
+
+.face-back.page {
+  padding: 9% 12% 8% 9%;
+  background:
+    linear-gradient(
+      270deg,
+      rgba(90, 60, 26, 0.33),
+      rgba(90, 60, 26, 0.07) 7%,
+      transparent 16%
+    ),
+    #f8f2e4;
+  border-radius: 3px 0 0 3px;
+}
+
+.page-date {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  color: #7a6b5b;
+}
+
+.page-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0 12px;
+  font-family: var(--font-serif);
+  font-size: clamp(22px, calc(var(--H, 600px) * 0.052), 30px);
+  font-weight: 400;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.page-untitled {
+  font-style: italic;
+  color: #8a7d6e;
+}
+
+.page p {
+  margin: 0 0 0.7em;
+  font-size: clamp(15px, calc(var(--H, 600px) * 0.029), 18px);
+  line-height: 1.5;
+}
+
+.page-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: auto;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: #7a6b5b;
+}
+
+.page-foot a,
+.page-note a,
+.page-colophon a {
+  color: #8a4433;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.page-foot span:last-child {
+  margin-left: auto;
+}
+
+.page-note {
+  margin: auto 0;
+  font-size: 17px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Lines of a page still on its way. */
+.page-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 18%;
+}
+
+.page-waiting-line {
+  height: 10px;
+  background: rgba(90, 60, 26, 0.1);
+  border-radius: 5px;
+}
+
+.page-waiting-line:nth-child(2) {
+  width: 85%;
+}
+
+.page-waiting-line:nth-child(3) {
+  width: 60%;
+}
+
+.page-front .page-title {
+  margin-bottom: 4px;
+}
+
+.page-sub {
+  margin: 0 0 4px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  color: #7a6b5b;
+}
+
+.page-sub-italic {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-style: italic;
+}
+
+/* The days of the volume, the written ones filled in its own cloth. */
+.page-cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+  margin: 14px 0 16px;
+}
+
+.page-cal-day,
+.page-cal-month {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: #7a6b5b;
+  border-radius: 50%;
+}
+
+.page-cal-day[data-written],
+.page-cal-month[data-written] {
+  color: var(--spine-ink);
+  background: var(--spine-color);
+}
+
+.page-cal-year {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.page-cal-month {
+  aspect-ratio: auto;
+  padding: 10px 4px;
+  border-radius: 6px;
+}
+
+/* A print stuck in a little crooked, the way photographs go into a diary. */
+.page-print {
+  width: 84%;
+  padding: 5% 5% 0;
+  margin: auto;
+  font-size: 15px;
+  font-style: italic;
+  line-height: 1.2;
+  text-align: center;
+  background: #fff;
+  box-shadow: 0 3px 10px rgba(58, 32, 12, 0.27);
+  transform: rotate(-2.4deg);
+}
+
+.page-print img,
+.page-print-clip {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #e8dfcf;
+}
+
+.page-print-clip {
+  display: grid;
+  place-items: center;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-style: normal;
+  color: #d9c7a4;
+  background: #3a2d22;
+}
+
+.page-print figcaption {
+  padding: 10px 0 12px;
+}
+
+.page-colophon {
+  margin: auto 0;
+  font-size: 17px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.page-colophon p {
+  margin: 0 0 4px;
+}
+
+/* The cover: the cloth, a blind-tooled frame, the title stamped in its foil. */
+.cover-front {
+  display: grid;
+  place-content: center;
+  color: var(--spine-ink);
+  text-align: center;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.4),
+      transparent 5% 7%,
+      rgba(0, 0, 0, 0.2) 8%,
+      rgba(255, 255, 255, 0.07) 10%,
+      transparent 60%,
+      rgba(0, 0, 0, 0.13)
+    ),
+    var(--spine-color);
+  border-radius: 2px 5px 5px 2px;
+}
+
+.cover-front::before {
+  position: absolute;
+  inset: 6% 7% 6% 14%;
+  content: "";
+  border: 2px solid;
+  border-radius: 2px;
+  opacity: 0.55;
+}
+
+.cover-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  padding: 0 12%;
+}
+
+.cover-foot {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+
+.cover-sub {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.cover-inside {
+  background:
+    linear-gradient(270deg, rgba(0, 0, 0, 0.25), transparent 12%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.07) 0 6px,
+      transparent 6px 12px
+    ),
+    var(--spine-color);
+  border-radius: 5px 2px 2px 5px;
+  box-shadow: inset 0 0 0 9px var(--spine-color);
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #2a1604;
+  opacity: 0;
+}
+
+/* The bar along the foot: put it back, the pages, the whole volume, sound. */
+.shelf-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px max(14px, env(safe-area-inset-bottom));
+  color: #fff;
+  opacity: 0;
+}
+
+.shelf-bar-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 16px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.14);
+  border: 0;
+  border-radius: 22px;
+  transition:
+    transform 0.14s cubic-bezier(0.23, 1, 0.32, 1),
+    background 0.15s ease;
+}
+
+.shelf-bar-button:active {
+  transform: scale(0.96);
+}
+
+.shelf-bar-button[disabled] {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.shelf-bar-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.shelf-bar-round {
+  padding: 0;
+}
+
+.shelf-bar-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.shelf-bar-where {
+  min-width: 86px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shelf-bar-button:not([disabled]):hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+}
+
+@media (max-width: 719px) {
+  .shelf-bar {
+    gap: 6px;
+  }
+
+  .shelf-bar-button {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .shelf-bar-where {
+    min-width: 64px;
+  }
 }
 
 /* --------------------------------------------------------------- moods */
@@ -1373,9 +1955,18 @@ a.life-cell:hover {
   }
 
   .spine:hover,
-  .spine:focus-visible {
+  .spine:focus-visible,
+  .spine[data-tipped] {
     --spine-lift: 0;
     opacity: 0.85;
+  }
+
+  .shelf-stage {
+    transition: opacity 0.2s ease;
+  }
+
+  .shelf-tag {
+    transition: none;
   }
 
   .mood-choice:hover {

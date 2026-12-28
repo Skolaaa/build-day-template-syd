@@ -18,6 +18,7 @@ import {
   getSettings,
   getShelf,
   getVolume,
+  getVolumeLeaves,
   importPages,
   listEntriesForExport,
   listOnThisDay,
@@ -35,6 +36,7 @@ import {
 import {
   type EntryInput,
   type JournalSettings,
+  LEAF_CHARS,
   type MediaRef,
   mediaKeyFor,
 } from "./shared.ts";
@@ -341,6 +343,65 @@ describe("volume detail", () => {
     expect(detail.entries).toEqual([]);
     expect(detail.volume.entries).toBe(0);
     expect(detail.volume.firstEntry).toBeNull();
+  });
+});
+
+describe("leaves of an open book", () => {
+  const DORA = "user_dora";
+
+  test("pages come oldest first as plain paragraphs, the first clip printed on the back", async () => {
+    await saveEntry(
+      db,
+      DORA,
+      page("2025-03-02", {
+        body: "# Morning\n\nA *quiet* walk to the [river](https://example.com).\n\n- bread\n- milk\n\n![a picture](x.png)\n\n---",
+        title: "Walk",
+      })
+    );
+    await saveEntry(
+      db,
+      DORA,
+      page("2025-03-01", { body: "word ".repeat(400) })
+    );
+    const saved = must(await getEntry(db, DORA, "2025-03-02"));
+    const still = fakeMedia(DORA, saved.id, "image/png");
+    await addMedia(db, DORA, saved.id, still);
+    await addMedia(db, DORA, saved.id, fakeMedia(DORA, saved.id));
+
+    const { calendar, leaves, volume } = await getVolumeLeaves(
+      db,
+      DORA,
+      "2025-03"
+    );
+    expect(leaves.map((leaf) => leaf.date)).toEqual([
+      "2025-03-01",
+      "2025-03-02",
+    ]);
+    const [long, walk] = leaves;
+    expect(walk?.paragraphs).toEqual([
+      "Morning",
+      "A quiet walk to the river.",
+      "bread milk",
+    ]);
+    expect(walk?.print?.key).toBe(still.key);
+    expect(walk?.mediaCount).toBe(2);
+    expect(long?.print).toBeNull();
+    expect(long?.paragraphs).toHaveLength(1);
+    expect(long?.paragraphs[0]?.endsWith("…")).toBe(true);
+    expect(long?.paragraphs[0]?.length).toBeLessThanOrEqual(LEAF_CHARS + 1);
+    expect(calendar["2025-03-01"]).toBe(long?.words ?? 0);
+    expect(long?.words).toBeGreaterThanOrEqual(400);
+    expect(volume.entries).toBe(2);
+    expect(volume.mediaCount).toBe(2);
+    expect(volume.firstEntry).toBe("2025-03-01");
+    expect(volume.lastEntry).toBe("2025-03-02");
+  });
+
+  test("an unwritten volume opens on no leaves", async () => {
+    const { leaves, volume } = await getVolumeLeaves(db, DORA, "2019");
+    expect(leaves).toEqual([]);
+    expect(volume.entries).toBe(0);
+    expect(volume.firstEntry).toBeNull();
   });
 });
 

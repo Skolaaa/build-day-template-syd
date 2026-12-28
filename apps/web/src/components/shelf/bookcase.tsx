@@ -20,12 +20,23 @@ import {
   rowSpan,
   type Tally,
 } from "#/lib/shelf-layout";
+import { OpenBook } from "./open-book";
+import { useShelfMotion } from "./shelf-motion";
+import { ShelfTag } from "./shelf-tag";
 import { Spine, UnopenedSpine } from "./spine";
 
 /** The settings preview draws spines at this fraction of their size. */
 const MINI_SCALE = 0.6;
 /** How long the books take to settle when the shelf first appears. */
 const SETTLE_MS = 1400;
+
+/** Where each arrow key takes the focus: along the shelf, or up and down it. */
+const ARROWS: Record<string, { along: number; down: number }> = {
+  ArrowDown: { along: 0, down: 1 },
+  ArrowLeft: { along: -1, down: 0 },
+  ArrowRight: { along: 1, down: 0 },
+  ArrowUp: { along: 0, down: -1 },
+};
 
 interface BookcaseProps {
   /** The period the reader is in now; shown as an unopened spine until written in. */
@@ -60,30 +71,58 @@ export function Bookcase({
     scale,
     order
   );
-  const open = (volume: Volume) =>
-    navigate({
-      params: { periodKey: volume.periodKey },
-      to: "/volume/$periodKey",
-    });
+  // The full-size shelf is alive: books tip when pointed at and open in
+  // place. The settings preview is a picture of the shelf, and a click there
+  // goes to the volume's page.
+  const motion = useShelfMotion(ref, volumes, !mini);
+  const open = (volume: Volume, viaKeyboard: boolean) => {
+    if (mini) {
+      navigate({
+        params: { periodKey: volume.periodKey },
+        to: "/volume/$periodKey",
+      });
+      return;
+    }
+    motion.open(volume, viaKeyboard);
+  };
+  const pointedVolume =
+    volumes.find((volume) => volume.periodKey === motion.pointed) ?? null;
 
-  // Left and right walk along the shelf, wrapping at the ends, so the whole
-  // bookcase reads as one row of books rather than a list of buttons.
+  // Left and right walk along the shelf, wrapping at the ends; up and down
+  // step between planks, so the whole bookcase reads as one piece of
+  // furniture rather than a list of buttons.
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+    const step = ARROWS[event.key];
+    if (!step) {
       return;
     }
     const bookcase = event.currentTarget.closest(".bookcase");
     if (!bookcase) {
       return;
     }
-    const books = [...bookcase.querySelectorAll<HTMLButtonElement>(".spine")];
-    const index = books.indexOf(event.currentTarget);
-    if (index === -1) {
+    const planks = [...bookcase.querySelectorAll(".shelf-books")].map(
+      (shelf) => [...shelf.querySelectorAll<HTMLButtonElement>(".spine")]
+    );
+    const plankIndex = planks.findIndex((shelf) =>
+      shelf.includes(event.currentTarget)
+    );
+    const plank = planks[plankIndex];
+    if (!plank) {
       return;
     }
     event.preventDefault();
-    const step = event.key === "ArrowRight" ? 1 : -1;
-    books[(index + step + books.length) % books.length]?.focus();
+    if (step.along !== 0) {
+      const books = planks.flat();
+      const index = books.indexOf(event.currentTarget);
+      books[(index + step.along + books.length) % books.length]?.focus();
+      return;
+    }
+    const target = planks[plankIndex + step.down];
+    if (!target) {
+      return;
+    }
+    const col = plank.indexOf(event.currentTarget);
+    target[Math.min(col, target.length - 1)]?.focus();
   }, []);
 
   // Books settle in order down the case, whichever way it is turned.
@@ -98,6 +137,7 @@ export function Bookcase({
       aria-label="Bookcase"
       className={mini ? "bookcase shelf-mini" : "bookcase"}
       data-entering={entering ? "" : undefined}
+      data-live={motion.controller ? "" : undefined}
       ref={ref}
     >
       <div className="shelf-case">
@@ -113,11 +153,10 @@ export function Bookcase({
                 {row.volumes.map((volume, bookIndex) => (
                   <Spine
                     currentYear={currentYear}
-                    glimpse={!mini}
                     index={from + bookIndex}
                     key={volume.periodKey}
                     onKeyDown={onKeyDown}
-                    onOpen={() => open(volume)}
+                    onOpen={(viaKeyboard) => open(volume, viaKeyboard)}
                     volume={volume}
                   />
                 ))}
@@ -145,6 +184,19 @@ export function Bookcase({
           );
         })}
       </div>
+      {motion.controller ? (
+        <ShelfTag controller={motion.controller} volume={pointedVolume} />
+      ) : null}
+      {motion.controller && motion.flyers.length > 0 ? (
+        <OpenBook
+          controller={motion.controller}
+          currentYear={currentYear}
+          flyers={motion.flyers}
+          onLanded={motion.onLanded}
+          onPage={motion.onPage}
+          onPages={motion.onPages}
+        />
+      ) : null}
     </section>
   );
 }

@@ -19,6 +19,7 @@ import {
   getSettings,
   getShelf,
   getVolume,
+  getVolumeLeaves,
   importPages,
   listEntriesByTag,
   listEntriesForExport,
@@ -349,6 +350,16 @@ export const getVolumeFn = createServerFn({ method: "GET" })
       ]);
       return { ...detail, plan, settings, today: readerToday() };
     });
+  });
+
+/** The pages of a volume as the leaves of the book that opens on the shelf. */
+export const getVolumeLeavesFn = createServerFn({ method: "GET" })
+  .validator(periodKeyInput)
+  .handler(async ({ data }) => {
+    const userId = await requireUserId();
+    return await withDb(env.MONGODB_URI, (db) =>
+      getVolumeLeaves(db, userId, data.periodKey)
+    );
   });
 
 export const setVolumeMetaFn = createServerFn({ method: "POST" })

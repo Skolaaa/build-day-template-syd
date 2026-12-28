@@ -34,6 +34,8 @@ import {
   isMood,
   isPeriodKey,
   type JournalSettings,
+  LEAF_CHARS,
+  type Leaf,
   type MediaContentType,
   type MediaKind,
   type MediaRef,
@@ -48,6 +50,7 @@ import {
   periodKeyFor,
   periodLabel,
   periodRange,
+  plainParagraphs,
   type SearchHit,
   type Shelf,
   type ShelfOrder,
@@ -61,6 +64,7 @@ import {
   VOLUME_TITLE_MAX_LENGTH,
   type Volume,
   type VolumeDetail,
+  type VolumeLeaves,
   type VolumeMetaExport,
   type VolumeMetaInput,
   type VolumePeriod,
@@ -1181,6 +1185,101 @@ export async function getVolume(
     volume.lastEntry = null;
   }
   return { calendar, entries: pages, volume };
+}
+
+/** Markdown runs longer than its plain text; this much of a body fills a leaf. */
+const LEAF_BODY_CHARS = LEAF_CHARS * 2 + 400;
+
+interface LeafRow {
+  date: string;
+  head: string;
+  mediaCount: number;
+  mood: Mood | null;
+  print: MediaDocument | null;
+  tags: string[];
+  title: string;
+  words: number;
+}
+
+/**
+ * The pages of a volume as the leaves of an open book, oldest first, with
+ * the first clip of each day for the back of its leaf. One pass, the bodies
+ * cut on the server, so a year of pages travels light.
+ */
+export async function getVolumeLeaves(
+  db: Db,
+  userId: string,
+  periodKey: string
+): Promise<VolumeLeaves> {
+  if (!isPeriodKey(periodKey)) {
+    throw new Error("Not a volume.");
+  }
+  const { start, end } = periodRange(periodKey);
+  const [rows, meta] = await Promise.all([
+    entries(db)
+      .aggregate<LeafRow>([
+        { $match: { date: { $gte: start, $lte: end }, userId } },
+        { $sort: { date: 1 } },
+        {
+          $project: {
+            _id: 0,
+            date: 1,
+            head: { $substrCP: ["$body", 0, LEAF_BODY_CHARS] },
+            mediaCount: { $size: "$media" },
+            mood: 1,
+            print: { $ifNull: [{ $first: "$media" }, null] },
+            tags: 1,
+            title: 1,
+            words: 1,
+          },
+        },
+      ])
+      .toArray(),
+    volumeMeta(db).findOne({ periodKey, userId }),
+  ]);
+  const calendar: Record<string, number> = {};
+  for (const row of rows) {
+    calendar[row.date] = row.words;
+  }
+  const volume = toVolume(
+    {
+      daysWritten: rows.length,
+      entries: rows.length,
+      firstEntry: rows[0]?.date ?? "",
+      lastEntry: rows.at(-1)?.date ?? "",
+      mediaCount: rows.reduce((sum, row) => sum + row.mediaCount, 0),
+      meta: meta ?? undefined,
+      periodKey,
+      words: rows.reduce((sum, row) => sum + row.words, 0),
+    },
+    granularityOf(periodKey)
+  );
+  if (rows.length === 0) {
+    volume.firstEntry = null;
+    volume.lastEntry = null;
+  }
+  return { calendar, leaves: rows.map(toLeaf), volume };
+}
+
+function toLeaf(row: LeafRow): Leaf {
+  const { print } = row;
+  return {
+    date: row.date,
+    mediaCount: row.mediaCount,
+    mood: row.mood,
+    paragraphs: plainParagraphs(row.head),
+    print: print
+      ? {
+          caption: print.caption ?? null,
+          key: print.key,
+          kind: print.kind,
+          posterKey: print.posterKey ?? null,
+        }
+      : null,
+    tags: row.tags,
+    title: row.title,
+    words: row.words,
+  };
 }
 
 /** Names or recolours a volume. Clearing every field removes the record. */

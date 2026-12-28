@@ -15,6 +15,7 @@ import {
   periodRange,
   periodRangeLabel,
   periodSpanLabel,
+  plainParagraphs,
   SPINE_INK_DARK,
   SPINE_INK_LIGHT,
   SPINE_PALETTE,
@@ -180,6 +181,33 @@ describe("spines", () => {
     expect(
       spineFaceFor({ named: true, periodKey: "2026-W02", title: "Snow" })
     ).toEqual({ foot: "W2 2026", title: "Snow" });
+  });
+});
+
+describe("leaves", () => {
+  test("plainParagraphs takes the Markdown off and keeps the paragraphs", () => {
+    expect(
+      plainParagraphs(
+        "## A heading\n\n> quoted *words* and `code`\n\n1. first\n2. [second](https://x.test)\n\n![pic](p.jpg)\n\n***\n\nlast"
+      )
+    ).toEqual(["A heading", "quoted words and code", "first second", "last"]);
+  });
+
+  test("plainParagraphs stops at the limit on a word, with an ellipsis", () => {
+    const [cut] = plainParagraphs(
+      "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen",
+      64
+    );
+    expect(cut?.startsWith("one two three")).toBe(true);
+    expect(cut?.endsWith(" twelve…")).toBe(true);
+    expect(cut?.length).toBeLessThanOrEqual(65);
+    const twice = plainParagraphs(
+      `${"a ".repeat(40)}\n\n${"b ".repeat(40)}`,
+      100
+    );
+    expect(twice).toHaveLength(1);
+    expect(twice[0]?.endsWith("…")).toBe(true);
+    expect(plainParagraphs("")).toEqual([]);
   });
 });
 
