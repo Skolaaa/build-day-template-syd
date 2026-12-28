@@ -195,6 +195,24 @@ back to free (and the media allowance with it) when a subscription ends.
 Locally, with `DEV_LOGIN_EMAIL` set, `GET /api/dev-plan?plan=bound` (or
 `free`) switches the signed-in dev user between plans so both can be tried.
 
+### 7. Analytics (optional): PostHog
+
+Twelve product events and nothing else: `signed_up`, `import_started`,
+`import_finished`, `page_written`, `shelf_reshelved`, `cover_edited`,
+`media_uploaded`, `quota_hit`, `share_image_created`, `export_started`,
+`plan_upgraded`, `plan_cancelled`. Properties are counts, kinds, sizes and
+plans; no text from a page is ever in one. Without a key nothing is sent.
+
+```bash
+cd apps/web
+wrangler secret put POSTHOG_KEY          # the events the Worker sends
+# and for the browser, at build time:
+VITE_POSTHOG_KEY=phc_... bun run deploy
+```
+
+`POSTHOG_HOST` / `VITE_POSTHOG_HOST` default to `https://us.i.posthog.com`;
+set them to the EU host if the project lives there.
+
 ## License
 
 [MIT](LICENSE)

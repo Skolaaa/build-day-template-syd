@@ -6,6 +6,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import {
   addMedia,
   deleteEntry,
+  ensureAccount,
   ensureJournalIndexes,
   findMediaBySource,
   findUserByCustomer,
@@ -180,6 +181,16 @@ describe("settings", () => {
 
 describe("account and plan", () => {
   const DAN = "user_dan";
+
+  test("a reader's account is made once, on first sight", async () => {
+    expect(await ensureAccount(db, "user_erin")).toBe(true);
+    expect(await ensureAccount(db, "user_erin")).toBe(false);
+    expect(await getPlan(db, "user_erin")).toBe("free");
+    expect(await getSettings(db, "user_erin")).toEqual({
+      shelfOrder: "newest",
+      volumePeriod: "month",
+    });
+  });
 
   test("everyone starts on the free plan with nothing used", async () => {
     expect(await getAccount(db, DAN)).toEqual({

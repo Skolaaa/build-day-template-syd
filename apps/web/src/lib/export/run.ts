@@ -9,6 +9,7 @@ import {
   mediaUrl,
   type VolumeMetaExport,
 } from "@repo/mongo/shared";
+import { track } from "#/lib/analytics";
 import { exportMetaFn, exportPagesFn } from "#/server/journal";
 import {
   EXPORT_FORMAT_VERSION,
@@ -138,6 +139,11 @@ export async function runExport(options: ExportOptions): Promise<ExportReport> {
   const sink = await openSink(filename);
   const zip = new ZipWriter(sink.stream);
   const meta = await exportMetaFn();
+  track("export_started", {
+    media: meta.mediaCount,
+    media_enabled: options.mediaEnabled,
+    pages: meta.pageCount,
+  });
   const pages = await fetchAllPages(options.onProgress, options.signal);
   const mediaFailed: string[] = [];
   let mediaCount = 0;

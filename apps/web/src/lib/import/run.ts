@@ -8,6 +8,7 @@ import {
   type ImportPageResult,
   mediaKindFor,
 } from "@repo/mongo/shared";
+import { track } from "#/lib/analytics";
 import { posterFrameFor, UploadError, uploadMedia } from "#/lib/media-upload";
 import {
   importPagesFn,
@@ -217,6 +218,7 @@ async function attachMedia(
       const outcome = await attachOne(job, warnings).catch((error: unknown) => {
         if (isQuotaRefusal(error)) {
           quota = error.message;
+          track("quota_hit", { where: "import" });
           return null;
         }
         throw error;
@@ -332,6 +334,8 @@ export async function runImport(
   options: ImportOptions
 ): Promise<ImportReport> {
   options.onProgress({ done: 0, phase: "reading", total: 0 });
+  const started = Date.now();
+  track("import_started", { files: source.files.length, kind: source.kind });
   const plan = await planImport(source);
   const warnings: string[] = [];
   const pages = sortPages(plan.pages).map((page) =>
@@ -351,6 +355,15 @@ export async function runImport(
   const { attached, failed } = await attachMedia(jobs, warnings, options);
   const volumes = await finish(plan, warnings, options);
   options.onProgress({ done: 1, phase: "done", total: 1 });
+  track("import_finished", {
+    dialect: plan.dialect,
+    media_attached: attached,
+    media_failed: failed,
+    ms: Date.now() - started,
+    pages_created: counts.created,
+    pages_merged: counts.merged,
+    pages_skipped: counts.skipped,
+  });
   return {
     dialect: plan.dialect,
     media: { attached, failed, skipped: mediaSkipped },

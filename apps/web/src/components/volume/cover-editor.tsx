@@ -33,6 +33,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "#/components/ui/input-group";
+import { track } from "#/lib/analytics";
 import { setVolumeMetaFn } from "#/server/journal";
 
 interface CoverEditorDialogProps {
@@ -122,6 +123,11 @@ function CoverForm({
     setError(null);
     try {
       await setVolumeMetaFn({ data: { color, periodKey, subtitle, title } });
+      track("cover_edited", {
+        custom: !(SPINE_PALETTE as readonly string[]).includes(color),
+        named: title.trim().length > 0,
+        subtitled: subtitle.trim().length > 0,
+      });
       await router.invalidate();
       onDone();
     } catch (err) {

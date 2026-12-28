@@ -395,6 +395,20 @@ export async function getAccount(db: Db, userId: string): Promise<Account> {
   };
 }
 
+/**
+ * Makes sure the reader has a settings document. True the first time, which
+ * is as close to "just signed up" as the journal can see.
+ */
+export async function ensureAccount(db: Db, userId: string): Promise<boolean> {
+  const now = new Date();
+  const result = await settings(db).updateOne(
+    { userId },
+    { $setOnInsert: { createdAt: now, updatedAt: now, userId } },
+    { upsert: true }
+  );
+  return result.upsertedCount === 1;
+}
+
 export async function getPlan(db: Db, userId: string): Promise<Plan> {
   const doc = await settings(db).findOne(
     { userId },

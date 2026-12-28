@@ -10,6 +10,7 @@ import { auth } from "@clerk/tanstack-react-start/server";
 import { withDb } from "@repo/mongo";
 import {
   deleteEntry,
+  ensureAccount,
   getAccount,
   getAtlas,
   getEntry,
@@ -43,6 +44,7 @@ import {
   type VolumeMetaInput,
 } from "@repo/mongo/shared";
 import { createServerFn } from "@tanstack/react-start";
+import { trackServer } from "./analytics";
 import { billingConnected, devPlanSwitch } from "./billing-env";
 import { mediaEnabled, readerToday, requireUserId } from "./context";
 
@@ -141,6 +143,10 @@ export const getShelfFn = createServerFn({ method: "GET" }).handler(
     }
     const today = readerToday();
     return await withDb(env.MONGODB_URI, async (db) => {
+      // The first time a reader reaches the shelf is the moment they signed up.
+      if (await ensureAccount(db, userId)) {
+        await trackServer(userId, "signed_up");
+      }
       const settings = await getSettings(db, userId);
       const [shelf, recent, tags] = await Promise.all([
         getShelf(db, userId, settings.volumePeriod, today),

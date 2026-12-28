@@ -22,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "#/components/ui/tooltip";
+import { track } from "#/lib/analytics";
 import { saveEntryFn } from "#/server/journal";
 import { MediaManager } from "./media-manager";
 import { useSearchShortcutLabel } from "./search-palette";
@@ -121,6 +122,8 @@ export function Editor({
   const [restored, setRestored] = useState(false);
   const lastSaved = useRef<Draft>(draftOf(initial));
   const inFlight = useRef<Promise<Entry> | null>(null);
+  /** Whether the day had a page before this sitting; the first save is the event. */
+  const written = useRef(initial !== null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const shortcut = useSearchShortcutLabel();
@@ -153,6 +156,14 @@ export function Editor({
           },
         });
         lastSaved.current = snapshot;
+        if (!written.current) {
+          written.current = true;
+          track("page_written", {
+            mood: snapshot.mood ?? null,
+            tags: snapshot.tags.length,
+            words: countWords(snapshot.body) + countWords(snapshot.title),
+          });
+        }
         setEntry((current) =>
           current ? { ...saved, media: current.media } : saved
         );

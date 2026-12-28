@@ -26,7 +26,13 @@ import {
 import { Item, ItemContent, ItemMedia, ItemTitle } from "#/components/ui/item";
 import { Progress } from "#/components/ui/progress";
 import { formatBytes, useFileUpload } from "#/hooks/use-file-upload";
-import { deleteMedia, posterFrameFor, uploadMedia } from "#/lib/media-upload";
+import { track } from "#/lib/analytics";
+import {
+  deleteMedia,
+  posterFrameFor,
+  UploadError,
+  uploadMedia,
+} from "#/lib/media-upload";
 import { updateMediaFn } from "#/server/journal";
 import { MediaPlayer } from "./media-gallery";
 
@@ -99,6 +105,10 @@ export function MediaManager({
           onProgress: (fraction) => update({ progress: fraction }),
         });
         onChange(result.entry);
+        track("media_uploaded", {
+          bytes: result.media.bytes,
+          kind: result.media.kind,
+        });
         setUploads((current) => current.filter((u) => u.id !== id));
         URL.revokeObjectURL(previewUrl);
         previews.current.delete(previewUrl);
@@ -106,6 +116,9 @@ export function MediaManager({
           await attachPoster(page.id, result.media, file, onChange);
         }
       } catch (err) {
+        if (err instanceof UploadError && err.code === "quota") {
+          track("quota_hit", { bytes: file.size, where: "editor" });
+        }
         update({
           error: err instanceof Error ? err.message : "The upload failed.",
         });

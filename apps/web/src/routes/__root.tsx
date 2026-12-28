@@ -9,6 +9,7 @@ import Header from "../components/header";
 import SearchPalette from "../components/journal/search-palette";
 import { MobileTabBar } from "../components/mobile-tab-bar";
 import ThemedToaster from "../components/themed-toaster";
+import { AnalyticsIdentity } from "../integrations/analytics-identity";
 
 import ClerkProvider from "../integrations/clerk/provider";
 
@@ -68,6 +69,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               </Show>
               <SearchPalette />
               <ThemedToaster />
+              <AnalyticsIdentity />
               <TanStackDevtools
                 config={{
                   position: "bottom-right",

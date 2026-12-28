@@ -14,6 +14,7 @@ import { BlurFade } from "#/components/motion/blur-fade";
 import { PageHeader } from "#/components/page-header";
 import { Bookcase } from "#/components/shelf/bookcase";
 import { SavedShelfOrderToggle } from "#/components/shelf/order-toggle";
+import { ShareShelfDialog } from "#/components/shelf/share-dialog";
 import { Button } from "#/components/ui/button";
 import { Welcome } from "#/components/welcome";
 import { getShelfFn } from "#/server/journal";
@@ -89,6 +90,11 @@ function ShelfPage() {
                 On this day
               </Link>
             </Button>
+            <ShareShelfDialog
+              currentPeriodKey={currentPeriodKey}
+              order={settings.shelfOrder}
+              volumes={volumes}
+            />
             <Button
               asChild
               className="text-ink-faint"

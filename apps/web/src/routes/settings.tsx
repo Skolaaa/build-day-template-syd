@@ -27,6 +27,7 @@ import {
   FieldTitle,
 } from "#/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
+import { track } from "#/lib/analytics";
 import { getSettingsPageFn, updateSettingsFn } from "#/server/journal";
 
 export const Route = createFileRoute("/settings")({
@@ -81,6 +82,11 @@ function SettingsPage() {
     try {
       await updateSettingsFn({
         data: { shelfOrder: order, volumePeriod: period },
+      });
+      track("shelf_reshelved", {
+        from: settings.volumePeriod,
+        order,
+        to: period,
       });
       await router.invalidate();
       toast.success(

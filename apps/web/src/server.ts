@@ -33,6 +33,7 @@ import {
   type StripeEvent,
   verifyWebhook,
 } from "#/lib/billing";
+import { trackServer } from "#/server/analytics";
 import { billingVars } from "#/server/billing-env";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -85,7 +86,16 @@ app.get("/api/dev-plan", async (c) => {
   if (!(userId && isPlan(plan))) {
     return c.text("Sign in and ask for ?plan=free or ?plan=bound.", 400);
   }
-  await withDb(c.env.MONGODB_URI, (db) => setPlan(db, userId, { plan }));
+  const changed = await withDb(c.env.MONGODB_URI, (db) =>
+    setPlan(db, userId, { plan })
+  );
+  if (changed) {
+    await trackServer(
+      userId,
+      plan === "bound" ? "plan_upgraded" : "plan_cancelled",
+      { via: "dev" }
+    );
+  }
   return c.redirect("/settings");
 });
 
@@ -444,7 +454,7 @@ app.post("/api/billing/webhook", async (c) => {
   if (!decision) {
     return c.json({ received: true });
   }
-  const changed = await withDb(c.env.MONGODB_URI, async (db) => {
+  const outcome = await withDb(c.env.MONGODB_URI, async (db) => {
     const userId =
       decision.userId ??
       (decision.customerId
@@ -453,14 +463,24 @@ app.post("/api/billing/webhook", async (c) => {
     if (!userId) {
       return null;
     }
-    return await setPlan(db, userId, {
+    const changed = await setPlan(db, userId, {
       plan: decision.plan,
       stripeCustomerId: decision.customerId ?? undefined,
       stripeSubscriptionId: decision.subscriptionId,
     });
+    return { changed, userId };
   });
+  if (outcome?.changed) {
+    c.executionCtx.waitUntil(
+      trackServer(
+        outcome.userId,
+        decision.plan === "bound" ? "plan_upgraded" : "plan_cancelled",
+        { via: "stripe", what: event.type ?? "" }
+      )
+    );
+  }
   // Unknown customers are acknowledged, not retried: Stripe would only send them again.
-  return c.json({ changed: changed ?? false, received: true });
+  return c.json({ changed: outcome?.changed ?? false, received: true });
 });
 
 // Everything else is handled by TanStack Start (SSR pages, server functions, assets).
