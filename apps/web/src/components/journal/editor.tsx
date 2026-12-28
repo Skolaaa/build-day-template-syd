@@ -1,4 +1,5 @@
 import {
+  type Account,
   BODY_MAX_LENGTH,
   countWords,
   type Entry,
@@ -38,6 +39,7 @@ interface Draft {
 type Status = "idle" | "dirty" | "saving" | "saved" | "error";
 
 interface EditorProps {
+  account?: Account;
   /** Rendered in the footer, next to the save state (e.g. a Done button). */
   actions?: React.ReactNode;
   date: string;
@@ -106,6 +108,7 @@ function moodOf(value: string): Mood | null {
 export function Editor({
   date,
   entry: initial,
+  account,
   mediaEnabled,
   onSaved,
   actions,
@@ -292,6 +295,7 @@ export function Editor({
       <div className="mt-7 border-rule border-t pt-5">
         <span className="kicker mb-3 block">Video and photos</span>
         <MediaManager
+          account={account}
           enabled={mediaEnabled}
           ensureEntry={ensureEntry}
           entry={entry}

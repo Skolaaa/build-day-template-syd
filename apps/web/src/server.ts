@@ -4,20 +4,36 @@ import { withDb } from "@repo/mongo";
 import {
   addMedia,
   findMediaBySource,
+  findUserByCustomer,
+  getPlan,
+  getStripeCustomerId,
+  mediaBytesUsed,
   removeMediaByKey,
   setMediaPoster,
+  setPlan,
 } from "@repo/mongo/journal";
 import {
   CAPTION_MAX_LENGTH,
   isMediaContentType,
   isOwnedMediaKey,
+  isPlan,
   MEDIA_MAX_BYTES,
   type MediaRef,
   mediaKeyFor,
   mediaKindFor,
+  PLAN_LIMITS,
+  quotaMessage,
 } from "@repo/mongo/shared";
 import handler from "@tanstack/react-start/server-entry";
 import { type Context, Hono } from "hono";
+import {
+  checkoutParams,
+  decidePlan,
+  isBillingInterval,
+  type StripeEvent,
+  verifyWebhook,
+} from "#/lib/billing";
+import { billingVars } from "#/server/billing-env";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -56,6 +72,21 @@ app.get("/api/dev-login", async (c) => {
   });
 
   return c.redirect(`/dev-login?token=${encodeURIComponent(token)}`);
+});
+
+// Dev-only switch between plans, so the quota and the gated cover editor can
+// be tried without a billing account. Guarded the same way as /api/dev-login.
+app.get("/api/dev-plan", async (c) => {
+  if (!c.env.DEV_LOGIN_EMAIL) {
+    return c.text("Dev plan switching is not configured.", 404);
+  }
+  const userId = getAuth(c)?.userId;
+  const plan = c.req.query("plan");
+  if (!(userId && isPlan(plan))) {
+    return c.text("Sign in and ask for ?plan=free or ?plan=bound.", 400);
+  }
+  await withDb(c.env.MONGODB_URI, (db) => setPlan(db, userId, { plan }));
+  return c.redirect("/settings");
 });
 
 // ------------------------------------------------------------------ media
@@ -136,14 +167,29 @@ app.post("/api/media", async (c) => {
       400
     );
   }
-  if (source) {
-    // An import that was interrupted and run again: the clip is already here.
-    const already = await withDb(c.env.MONGODB_URI, (db) =>
-      findMediaBySource(db, auth.userId, entryId, source)
-    );
-    if (already) {
-      return c.json(already);
+  const refused = await withDb(c.env.MONGODB_URI, async (db) => {
+    if (source) {
+      // An import that was interrupted and run again: the clip is already here.
+      const already = await findMediaBySource(db, auth.userId, entryId, source);
+      if (already) {
+        return c.json(already);
+      }
     }
+    if (posterFor) {
+      return null;
+    }
+    // The plan's room for media is checked here, before any bytes are kept.
+    const [plan, used] = await Promise.all([
+      getPlan(db, auth.userId),
+      mediaBytesUsed(db, auth.userId),
+    ]);
+    if (used + bytes > PLAN_LIMITS[plan].mediaBytes) {
+      return c.json({ code: "quota", error: quotaMessage(plan) }, 413);
+    }
+    return null;
+  });
+  if (refused) {
+    return refused;
   }
 
   const key = mediaKeyFor(auth.userId, entryId, contentType);
@@ -259,6 +305,162 @@ app.delete(`${MEDIA_PREFIX}*`, async (c) => {
     await auth.bucket.delete(result.removed.posterKey);
   }
   return c.json(result.entry);
+});
+
+// ---------------------------------------------------------------- billing
+//
+// Stripe Checkout for the upgrade, the Customer Portal for everything after
+// (cancel, card, invoices), and a webhook that keeps the plan in step. None
+// of it is live until the STRIPE_* secrets are set; until then checkout
+// answers 503 and the settings page says billing is not connected.
+
+const STRIPE_API = "https://api.stripe.com/v1";
+
+async function stripe(
+  secretKey: string,
+  path: string,
+  params: URLSearchParams
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${STRIPE_API}${path}`, {
+    body: params,
+    headers: {
+      authorization: `Bearer ${secretKey}`,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    method: "POST",
+  });
+  const body = (await response.json()) as Record<string, unknown>;
+  if (!response.ok) {
+    const error = body.error as { message?: string } | undefined;
+    throw new Error(error?.message ?? `Stripe answered ${response.status}.`);
+  }
+  return body;
+}
+
+app.post("/api/billing/checkout", async (c) => {
+  const userId = getAuth(c)?.userId;
+  if (!userId) {
+    return c.json({ error: "Sign in first." }, 401);
+  }
+  if (!isSameOrigin(c)) {
+    return c.json({ error: "Checkout must start from the journal." }, 403);
+  }
+  const vars = billingVars();
+  const interval = c.req.query("interval");
+  if (!isBillingInterval(interval)) {
+    return c.json({ error: "Choose monthly or yearly." }, 400);
+  }
+  const price = interval === "month" ? vars.priceMonthly : vars.priceYearly;
+  if (!(vars.secretKey && price)) {
+    return c.json(
+      { error: "Billing is not connected on this deployment yet." },
+      503
+    );
+  }
+  const { origin } = new URL(c.req.url);
+  const customerId = await withDb(c.env.MONGODB_URI, (db) =>
+    getStripeCustomerId(db, userId)
+  );
+  try {
+    const session = await stripe(
+      vars.secretKey,
+      "/checkout/sessions",
+      checkoutParams({
+        cancelUrl: `${origin}/settings`,
+        customerId,
+        price,
+        successUrl: `${origin}/settings?upgraded=1`,
+        userId,
+      })
+    );
+    return c.json({ url: session.url });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Checkout could not start.";
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post("/api/billing/portal", async (c) => {
+  const userId = getAuth(c)?.userId;
+  if (!userId) {
+    return c.json({ error: "Sign in first." }, 401);
+  }
+  if (!isSameOrigin(c)) {
+    return c.json({ error: "The portal must open from the journal." }, 403);
+  }
+  const vars = billingVars();
+  if (!vars.secretKey) {
+    return c.json(
+      { error: "Billing is not connected on this deployment yet." },
+      503
+    );
+  }
+  const customerId = await withDb(c.env.MONGODB_URI, (db) =>
+    getStripeCustomerId(db, userId)
+  );
+  if (!customerId) {
+    return c.json({ error: "There is no billing to manage yet." }, 404);
+  }
+  const { origin } = new URL(c.req.url);
+  try {
+    const session = await stripe(
+      vars.secretKey,
+      "/billing_portal/sessions",
+      new URLSearchParams({
+        customer: customerId,
+        return_url: `${origin}/settings`,
+      })
+    );
+    return c.json({ url: session.url });
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "The portal could not open.";
+    return c.json({ error: message }, 502);
+  }
+});
+
+app.post("/api/billing/webhook", async (c) => {
+  const vars = billingVars();
+  if (!vars.webhookSecret) {
+    return c.text("Billing is not connected.", 503);
+  }
+  const payload = await c.req.text();
+  const signed = await verifyWebhook(
+    payload,
+    c.req.header("stripe-signature"),
+    vars.webhookSecret
+  );
+  if (!signed) {
+    return c.text("Bad signature.", 400);
+  }
+  let event: StripeEvent;
+  try {
+    event = JSON.parse(payload) as StripeEvent;
+  } catch {
+    return c.text("Not JSON.", 400);
+  }
+  const decision = decidePlan(event);
+  if (!decision) {
+    return c.json({ received: true });
+  }
+  const changed = await withDb(c.env.MONGODB_URI, async (db) => {
+    const userId =
+      decision.userId ??
+      (decision.customerId
+        ? await findUserByCustomer(db, decision.customerId)
+        : null);
+    if (!userId) {
+      return null;
+    }
+    return await setPlan(db, userId, {
+      plan: decision.plan,
+      stripeCustomerId: decision.customerId ?? undefined,
+      stripeSubscriptionId: decision.subscriptionId,
+    });
+  });
+  // Unknown customers are acknowledged, not retried: Stripe would only send them again.
+  return c.json({ changed: changed ?? false, received: true });
 });
 
 // Everything else is handled by TanStack Start (SSR pages, server functions, assets).

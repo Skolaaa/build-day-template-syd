@@ -168,6 +168,33 @@ in one line that video needs R2 and stays text-only; nothing errors. The media
 routes never make the bucket public: every object key starts with the owner's
 user id and `/api/media/*` refuses any key outside the signed-in user's prefix.
 
+### 6. Billing (optional): Stripe for Bound
+
+The free plan (Shelf) holds 250 MB of photos and video and keeps the default
+bindings; Bound holds 25 GB and unlocks naming and recolouring volumes. Plans
+live on the reader's settings document and are read by the media route and the
+cover editor's server function. Without Stripe the Worker runs the free plan
+only and the settings page says billing is not connected.
+
+To connect it, create two recurring prices in Stripe (monthly and yearly), a
+webhook endpoint for `https://<your-worker>/api/billing/webhook` subscribed to
+`checkout.session.completed`, `customer.subscription.updated` and
+`customer.subscription.deleted`, then:
+
+```bash
+cd apps/web
+wrangler secret put STRIPE_SECRET_KEY
+wrangler secret put STRIPE_WEBHOOK_SECRET
+wrangler secret put STRIPE_PRICE_MONTHLY
+wrangler secret put STRIPE_PRICE_YEARLY
+```
+
+Checkout starts from `/settings`; cancelling and card changes go through
+Stripe's Customer Portal from the same page, and the webhook drops the plan
+back to free (and the media allowance with it) when a subscription ends.
+Locally, with `DEV_LOGIN_EMAIL` set, `GET /api/dev-plan?plan=bound` (or
+`free`) switches the signed-in dev user between plans so both can be tried.
+
 ## License
 
 [MIT](LICENSE)

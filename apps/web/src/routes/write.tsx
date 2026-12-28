@@ -18,7 +18,8 @@ export const Route = createFileRoute("/write")({
 });
 
 function WritePage() {
-  const { date, entry, mediaEnabled, tags, today } = Route.useLoaderData();
+  const { account, date, entry, mediaEnabled, tags, today } =
+    Route.useLoaderData();
   const navigate = useNavigate();
   const isToday = date === today;
   const heading = isToday ? "Today's page" : formatLongDate(date);
@@ -37,6 +38,7 @@ function WritePage() {
       />
       <section className="page-sheet">
         <Editor
+          account={account}
           actions={
             <Button
               onClick={() => navigate({ params: { date }, to: "/entry/$date" })}

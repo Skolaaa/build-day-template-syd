@@ -11,6 +11,7 @@ import { differenceInCalendarDays } from "date-fns";
 import type { Collection, Db, Document, ObjectId } from "mongodb";
 import { ObjectId as ObjectIdCtor } from "mongodb";
 import {
+  type Account,
   type Atlas,
   type AtlasDay,
   type AtlasMonth,
@@ -18,6 +19,7 @@ import {
   BODY_MAX_LENGTH,
   CAPTION_MAX_LENGTH,
   countWords,
+  DEFAULT_PLAN,
   DEFAULT_SHELF_ORDER,
   DEFAULT_VOLUME_PERIOD,
   type Entry,
@@ -39,6 +41,8 @@ import {
   normalizeTag,
   type OnThisDayHit,
   PAGE_BREAK,
+  PLAN_LIMITS,
+  type Plan,
   parseIsoDate,
   parseMediaKey,
   periodKeyFor,
@@ -102,11 +106,17 @@ interface MediaDocument {
 interface SettingsDocument {
   _id: ObjectId;
   createdAt: Date;
+  /** Missing until the reader has been on anything but the free plan. */
+  plan?: Plan;
+  planSince?: Date;
   /** Missing on documents written before the shelf could be turned over. */
   shelfOrder?: ShelfOrder;
+  /** The billing customer, once checkout has run. */
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
   updatedAt: Date;
   userId: string;
-  volumePeriod: VolumePeriod;
+  volumePeriod?: VolumePeriod;
 }
 
 interface VolumeMetaDocument {
@@ -146,6 +156,7 @@ export async function ensureJournalIndexes(db: Db): Promise<void> {
     { name: "entries_text", weights: { body: 1, title: 5 } }
   );
   await settings(db).createIndex({ userId: 1 }, { unique: true });
+  await settings(db).createIndex({ stripeCustomerId: 1 }, { sparse: true });
   await volumeMeta(db).createIndex(
     { periodKey: 1, userId: 1 },
     { unique: true }
@@ -353,6 +364,108 @@ export async function updateSettings(
     { upsert: true }
   );
   return { shelfOrder: input.shelfOrder, volumePeriod: input.volumePeriod };
+}
+
+// ------------------------------------------------------------- account
+
+/** Bytes of video and photo on the reader's pages, posters aside. */
+export async function mediaBytesUsed(db: Db, userId: string): Promise<number> {
+  const [row] = await entries(db)
+    .aggregate<{ bytes: number }>([
+      { $match: { userId } },
+      { $unwind: "$media" },
+      { $group: { _id: null, bytes: { $sum: "$media.bytes" } } },
+      { $project: { _id: 0, bytes: 1 } },
+    ])
+    .toArray();
+  return row?.bytes ?? 0;
+}
+
+export async function getAccount(db: Db, userId: string): Promise<Account> {
+  const [doc, mediaBytes] = await Promise.all([
+    settings(db).findOne({ userId }),
+    mediaBytesUsed(db, userId),
+  ]);
+  const plan = doc?.plan ?? DEFAULT_PLAN;
+  return {
+    mediaBytesLimit: PLAN_LIMITS[plan].mediaBytes,
+    mediaBytesUsed: mediaBytes,
+    plan,
+    since: doc?.planSince?.toISOString() ?? null,
+  };
+}
+
+export async function getPlan(db: Db, userId: string): Promise<Plan> {
+  const doc = await settings(db).findOne(
+    { userId },
+    { projection: { plan: 1 } }
+  );
+  return doc?.plan ?? DEFAULT_PLAN;
+}
+
+export interface PlanChange {
+  plan: Plan;
+  /** Set when billing made the change, so the portal can find the customer later. */
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string | null;
+}
+
+/** Moves the reader onto a plan. Returns false when they were on it already. */
+export async function setPlan(
+  db: Db,
+  userId: string,
+  change: PlanChange
+): Promise<boolean> {
+  const now = new Date();
+  const set: Partial<SettingsDocument> = {
+    plan: change.plan,
+    updatedAt: now,
+  };
+  if (change.stripeCustomerId) {
+    set.stripeCustomerId = change.stripeCustomerId;
+  }
+  if (change.stripeSubscriptionId) {
+    set.stripeSubscriptionId = change.stripeSubscriptionId;
+  }
+  const before = await settings(db).findOneAndUpdate(
+    { userId },
+    {
+      $set: set,
+      $setOnInsert: { createdAt: now, userId },
+      ...(change.stripeSubscriptionId === null
+        ? { $unset: { stripeSubscriptionId: "" } }
+        : {}),
+    },
+    { returnDocument: "before", upsert: true }
+  );
+  const changed = (before?.plan ?? DEFAULT_PLAN) !== change.plan;
+  if (changed) {
+    await settings(db).updateOne({ userId }, { $set: { planSince: now } });
+  }
+  return changed;
+}
+
+/** The reader a billing customer belongs to, for webhooks and the portal. */
+export async function findUserByCustomer(
+  db: Db,
+  stripeCustomerId: string
+): Promise<string | null> {
+  const doc = await settings(db).findOne(
+    { stripeCustomerId },
+    { projection: { userId: 1 } }
+  );
+  return doc?.userId ?? null;
+}
+
+export async function getStripeCustomerId(
+  db: Db,
+  userId: string
+): Promise<string | null> {
+  const doc = await settings(db).findOne(
+    { userId },
+    { projection: { stripeCustomerId: 1 } }
+  );
+  return doc?.stripeCustomerId ?? null;
 }
 
 // ------------------------------------------------------------- entries

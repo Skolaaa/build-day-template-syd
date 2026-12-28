@@ -1,6 +1,8 @@
 import {
+  type Account,
   CAPTION_MAX_LENGTH,
   type Entry,
+  formatPlanBytes,
   MEDIA_MAX_BYTES,
   type MediaRef,
   mediaKindFor,
@@ -42,6 +44,8 @@ interface PendingUpload {
 }
 
 interface MediaManagerProps {
+  /** The plan's room for media, shown under the drop zone. */
+  account?: Account;
   enabled: boolean;
   /** Makes sure the page exists (uploads are keyed by its id) and returns it. */
   ensureEntry: () => Promise<Entry>;
@@ -51,6 +55,7 @@ interface MediaManagerProps {
 
 /** Drag-and-drop or pick a file, watch it upload, caption it, reorder it. */
 export function MediaManager({
+  account,
   enabled,
   ensureEntry,
   entry,
@@ -324,6 +329,9 @@ export function MediaManager({
         </p>
         <p className="m-0 text-[12.5px] text-ink-faint">
           mp4, webm, mov, jpg, png or webp, up to {formatBytes(MEDIA_MAX_BYTES)}
+          {account
+            ? ` · ${formatBytes(account.mediaBytesUsed)} of ${formatPlanBytes(account.mediaBytesLimit)} used`
+            : ""}
         </p>
         <Button
           className="mt-4"

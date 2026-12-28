@@ -8,9 +8,12 @@ import {
   deleteEntry,
   ensureJournalIndexes,
   findMediaBySource,
+  findUserByCustomer,
+  getAccount,
   getAtlas,
   getEntry,
   getEntryNeighbours,
+  getPlan,
   getSettings,
   getShelf,
   getVolume,
@@ -23,6 +26,7 @@ import {
   removeMediaByKey,
   saveEntry,
   searchEntries,
+  setPlan,
   setVolumeMeta,
   updateMedia,
   updateSettings,
@@ -171,6 +175,59 @@ describe("settings", () => {
       volumePeriod: "year",
     });
     await db.collection("settings").deleteOne({ userId: BOB });
+  });
+});
+
+describe("account and plan", () => {
+  const DAN = "user_dan";
+
+  test("everyone starts on the free plan with nothing used", async () => {
+    expect(await getAccount(db, DAN)).toEqual({
+      mediaBytesLimit: 250 * 1024 * 1024,
+      mediaBytesUsed: 0,
+      plan: "free",
+      since: null,
+    });
+    expect(await getPlan(db, DAN)).toBe("free");
+  });
+
+  test("media bytes are summed per reader and the limit follows the plan", async () => {
+    const saved = await saveEntry(db, DAN, page("2026-02-01"));
+    await addMedia(db, DAN, saved.id, fakeMedia(DAN, saved.id));
+    await addMedia(db, DAN, saved.id, fakeMedia(DAN, saved.id, "image/png"));
+    expect((await getAccount(db, DAN)).mediaBytesUsed).toBe(2048);
+    expect((await getAccount(db, ALICE)).mediaBytesUsed).not.toBe(2048);
+
+    expect(
+      await setPlan(db, DAN, {
+        plan: "bound",
+        stripeCustomerId: "cus_1",
+        stripeSubscriptionId: "sub_1",
+      })
+    ).toBe(true);
+    const bound = await getAccount(db, DAN);
+    expect(bound.plan).toBe("bound");
+    expect(bound.mediaBytesLimit).toBe(25 * 1024 * 1024 * 1024);
+    expect(bound.since).not.toBeNull();
+    expect(await findUserByCustomer(db, "cus_1")).toBe(DAN);
+    expect(await findUserByCustomer(db, "cus_nobody")).toBeNull();
+    // Settings written before the plan existed are untouched by it.
+    expect(await getSettings(db, DAN)).toEqual({
+      shelfOrder: "newest",
+      volumePeriod: "month",
+    });
+  });
+
+  test("moving to the same plan again changes nothing; cancelling drops back to free", async () => {
+    expect(await setPlan(db, DAN, { plan: "bound" })).toBe(false);
+    expect(
+      await setPlan(db, DAN, { plan: "free", stripeSubscriptionId: null })
+    ).toBe(true);
+    const account = await getAccount(db, DAN);
+    expect(account.plan).toBe("free");
+    expect(account.mediaBytesLimit).toBe(250 * 1024 * 1024);
+    // The customer stays known, so the portal still opens after a cancel.
+    expect(await findUserByCustomer(db, "cus_1")).toBe(DAN);
   });
 });
 

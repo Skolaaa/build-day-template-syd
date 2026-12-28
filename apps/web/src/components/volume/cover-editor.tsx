@@ -1,6 +1,7 @@
 import {
   granularityOf,
   HEX_COLOR,
+  type Plan,
   periodLabel,
   SPINE_INK_DARK,
   SPINE_PALETTE,
@@ -11,7 +12,7 @@ import {
   VOLUME_SUBTITLE_MAX_LENGTH,
   VOLUME_TITLE_MAX_LENGTH,
 } from "@repo/mongo/shared";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { type CSSProperties, type FormEvent, useId, useState } from "react";
 import { SpineFace } from "#/components/shelf/spine";
 import { Button } from "#/components/ui/button";
@@ -40,6 +41,8 @@ interface CoverEditorDialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   periodKey: string;
+  /** Only Bound keeps a cover; the free plan can try one on. */
+  plan: Plan;
   subtitle: string | null;
   title: string;
 }
@@ -67,6 +70,7 @@ interface CoverFormProps {
   entries: number;
   onDone: () => void;
   periodKey: string;
+  plan: Plan;
   subtitle: string | null;
   title: string;
 }
@@ -82,6 +86,7 @@ function CoverForm({
   subtitle: initialSubtitle,
   color: initialColor,
   onDone,
+  plan,
 }: CoverFormProps) {
   const router = useRouter();
   const id = useId();
@@ -130,6 +135,7 @@ function CoverForm({
 
   const custom = !(SPINE_PALETTE as readonly string[]).includes(color);
   const named = initialTitle.length > 0;
+  const canKeep = plan === "bound";
 
   return (
     <form className="contents" onSubmit={submit}>
@@ -140,6 +146,7 @@ function CoverForm({
         <DialogDescription className="text-ink-soft">
           A title through the spine, a line under it, and the cloth it is bound
           in. The book redraws as you go.
+          {canKeep ? "" : " Try one on here; keeping it is part of Bound."}
         </DialogDescription>
       </DialogHeader>
 
@@ -249,9 +256,15 @@ function CoverForm({
             Cancel
           </Button>
         </DialogClose>
-        <Button disabled={saving} size="sm" type="submit">
-          {saving ? "Saving…" : "Save the cover"}
-        </Button>
+        {canKeep ? (
+          <Button disabled={saving} size="sm" type="submit">
+            {saving ? "Saving…" : "Save the cover"}
+          </Button>
+        ) : (
+          <Button asChild size="sm">
+            <Link to="/settings">Keep it with Bound</Link>
+          </Button>
+        )}
       </DialogFooter>
     </form>
   );

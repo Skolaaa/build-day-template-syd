@@ -8,7 +8,7 @@ import {
   type ImportPageResult,
   mediaKindFor,
 } from "@repo/mongo/shared";
-import { posterFrameFor, uploadMedia } from "#/lib/media-upload";
+import { posterFrameFor, UploadError, uploadMedia } from "#/lib/media-upload";
 import {
   importPagesFn,
   setVolumeMetaFn,
@@ -135,6 +135,11 @@ interface MediaJob {
   page: PlannedPage;
 }
 
+/** A refusal for want of room: the rest of the clips would be refused too. */
+function isQuotaRefusal(error: unknown): error is UploadError {
+  return error instanceof UploadError && error.code === "quota";
+}
+
 async function attachOne(job: MediaJob, warnings: string[]): Promise<boolean> {
   try {
     const file = await job.media.file.blob();
@@ -167,6 +172,9 @@ async function attachOne(job: MediaJob, warnings: string[]): Promise<boolean> {
     }
     return true;
   } catch (error) {
+    if (isQuotaRefusal(error)) {
+      throw error;
+    }
     warnings.push(
       `${job.media.file.path} (${job.page.date}) was not attached: ${error instanceof Error ? error.message : "unknown error"}`
     );
@@ -185,6 +193,7 @@ async function attachMedia(
 ): Promise<{ attached: number; failed: number }> {
   let attached = 0;
   let failed = 0;
+  let quota: string | null = null;
   const byPage = new Map<string, MediaJob[]>();
   for (const job of jobs) {
     byPage.set(job.entryId, [...(byPage.get(job.entryId) ?? []), job]);
@@ -197,27 +206,47 @@ async function attachMedia(
       total: jobs.length,
     });
   report();
-  const worker = async () => {
-    for (;;) {
-      throwIfAborted(options.signal);
-      const group = queue.shift();
-      if (!group) {
-        break;
+  // A page's clips are attached one after another; the first quota refusal
+  // stops the page, and the flag stops every worker from starting another.
+  const attachPage = async (group: MediaJob[]) => {
+    for (const job of group) {
+      if (quota) {
+        return;
       }
-      for (const job of group) {
-        // biome-ignore lint/performance/noAwaitInLoops: a page's clips are attached in order on purpose
-        if (await attachOne(job, warnings)) {
-          attached += 1;
-        } else {
-          failed += 1;
+      // biome-ignore lint/performance/noAwaitInLoops: a page's clips are attached in order on purpose
+      const outcome = await attachOne(job, warnings).catch((error: unknown) => {
+        if (isQuotaRefusal(error)) {
+          quota = error.message;
+          return null;
         }
-        report();
+        throw error;
+      });
+      if (outcome === null) {
+        return;
       }
+      if (outcome) {
+        attached += 1;
+      } else {
+        failed += 1;
+      }
+      report();
+    }
+  };
+  const worker = async () => {
+    for (let group = queue.shift(); group && !quota; group = queue.shift()) {
+      throwIfAborted(options.signal);
+      // biome-ignore lint/performance/noAwaitInLoops: each worker drains the queue one page at a time
+      await attachPage(group);
     }
   };
   await Promise.all(
     Array.from({ length: Math.min(MEDIA_CONCURRENCY, queue.length) }, worker)
   );
+  if (quota) {
+    // Once the shelf is full, every clip after that one would be refused too.
+    failed = jobs.length - attached;
+    warnings.push(`${quota} The photos and clips after that were left behind.`);
+  }
   return { attached, failed };
 }
 

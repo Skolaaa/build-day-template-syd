@@ -8,6 +8,17 @@ export interface UploadResult {
   media: MediaRef;
 }
 
+/** A refusal from the media route, with the code it gave when it gave one. */
+export class UploadError extends Error {
+  readonly code: string | null;
+
+  constructor(message: string, code: string | null = null) {
+    super(message);
+    this.name = "UploadError";
+    this.code = code;
+  }
+}
+
 interface UploadOptions {
   /** A caption to attach straight away, as an import carries one. */
   caption?: string;
@@ -54,7 +65,7 @@ export function uploadMedia(options: UploadOptions): Promise<UploadResult> {
         }
         return;
       }
-      reject(new Error(messageFor(xhr)));
+      reject(refusalOf(xhr));
     });
     xhr.addEventListener("error", () =>
       reject(
@@ -69,16 +80,19 @@ export function uploadMedia(options: UploadOptions): Promise<UploadResult> {
   });
 }
 
-function messageFor(xhr: XMLHttpRequest): string {
+function refusalOf(xhr: XMLHttpRequest): UploadError {
   try {
-    const body = JSON.parse(xhr.responseText) as { error?: string };
+    const body = JSON.parse(xhr.responseText) as {
+      code?: string;
+      error?: string;
+    };
     if (body.error) {
-      return body.error;
+      return new UploadError(body.error, body.code ?? null);
     }
   } catch {
     // Not JSON: fall through to the status line.
   }
-  return `The upload was refused (${xhr.status}).`;
+  return new UploadError(`The upload was refused (${xhr.status}).`);
 }
 
 export async function deleteMedia(key: string): Promise<Entry> {

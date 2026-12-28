@@ -67,7 +67,7 @@ export const Route = createFileRoute("/entry/$date")({
 
 function EntryPage() {
   const { date } = Route.useParams();
-  const { entry, older, newer, mediaEnabled, settings, tags, today } =
+  const { account, entry, older, newer, mediaEnabled, settings, tags, today } =
     Route.useLoaderData();
   const router = useRouter();
   const [editing, setEditing] = useState(entry === null);
@@ -93,6 +93,7 @@ function EntryPage() {
       <article className="page-sheet">
         {editing ? (
           <Editor
+            account={account}
             actions={
               entry ? (
                 <Button onClick={finish} size="sm" type="button">

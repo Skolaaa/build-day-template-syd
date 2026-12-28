@@ -10,9 +10,11 @@ import { auth } from "@clerk/tanstack-react-start/server";
 import { withDb } from "@repo/mongo";
 import {
   deleteEntry,
+  getAccount,
   getAtlas,
   getEntry,
   getEntryNeighbours,
+  getPlan,
   getSettings,
   getShelf,
   getVolume,
@@ -41,6 +43,7 @@ import {
   type VolumeMetaInput,
 } from "@repo/mongo/shared";
 import { createServerFn } from "@tanstack/react-start";
+import { billingConnected, devPlanSwitch } from "./billing-env";
 import { mediaEnabled, readerToday, requireUserId } from "./context";
 
 const RECENT_ON_SHELF = 6;
@@ -157,13 +160,15 @@ export const getEntryPageFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const userId = await requireUserId();
     return await withDb(env.MONGODB_URI, async (db) => {
-      const [entry, neighbours, settings, tags] = await Promise.all([
+      const [entry, neighbours, settings, tags, account] = await Promise.all([
         getEntry(db, userId, data.date),
         getEntryNeighbours(db, userId, data.date),
         getSettings(db, userId),
         listTags(db, userId, TAG_SUGGESTIONS),
+        getAccount(db, userId),
       ]);
       return {
+        account,
         entry,
         mediaEnabled: mediaEnabled(),
         settings,
@@ -181,11 +186,13 @@ export const getWritePageFn = createServerFn({ method: "GET" })
     const userId = await requireUserId();
     const date = data.date ?? readerToday();
     return await withDb(env.MONGODB_URI, async (db) => {
-      const [entry, tags] = await Promise.all([
+      const [entry, tags, account] = await Promise.all([
         getEntry(db, userId, date),
         listTags(db, userId, TAG_SUGGESTIONS),
+        getAccount(db, userId),
       ]);
       return {
+        account,
         date,
         entry,
         mediaEnabled: mediaEnabled(),
@@ -329,11 +336,12 @@ export const getVolumeFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const userId = await requireUserId();
     return await withDb(env.MONGODB_URI, async (db) => {
-      const [detail, settings] = await Promise.all([
+      const [detail, settings, plan] = await Promise.all([
         getVolume(db, userId, data.periodKey),
         getSettings(db, userId),
+        getPlan(db, userId),
       ]);
-      return { ...detail, settings, today: readerToday() };
+      return { ...detail, plan, settings, today: readerToday() };
     });
   });
 
@@ -350,9 +358,14 @@ export const setVolumeMetaFn = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const userId = await requireUserId();
-    return await withDb(env.MONGODB_URI, (db) =>
-      setVolumeMeta(db, userId, data.periodKey, data.meta)
-    );
+    return await withDb(env.MONGODB_URI, async (db) => {
+      if ((await getPlan(db, userId)) !== "bound") {
+        throw new Error(
+          "Naming and recolouring volumes is part of Bound. The shelf keeps its default bindings on the free plan."
+        );
+      }
+      return await setVolumeMeta(db, userId, data.periodKey, data.meta);
+    });
   });
 
 // --------------------------------------------------------------- settings
@@ -365,12 +378,15 @@ export const getSettingsPageFn = createServerFn({ method: "GET" }).handler(
       const settings = await getSettings(db, userId);
       // Every grouping at once, so the settings page can preview the reshelve
       // without a round trip per click.
-      const [week, month, year] = await Promise.all([
+      const [week, month, year, account] = await Promise.all([
         getShelf(db, userId, "week", today),
         getShelf(db, userId, "month", today),
         getShelf(db, userId, "year", today),
+        getAccount(db, userId),
       ]);
       return {
+        account,
+        billing: { connected: billingConnected(), devSwitch: devPlanSwitch() },
         mediaEnabled: mediaEnabled(),
         previews: { month, week, year },
         settings,

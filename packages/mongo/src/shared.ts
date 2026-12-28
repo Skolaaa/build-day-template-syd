@@ -723,3 +723,52 @@ export interface ImportPageResult {
 export interface VolumeMetaExport extends VolumeMetaInput {
   periodKey: string;
 }
+
+// ------------------------------------------------------------------ plans
+
+/** Shelf is the free plan; Bound is the paid one. */
+export const PLANS = ["free", "bound"] as const;
+export type Plan = (typeof PLANS)[number];
+export const DEFAULT_PLAN: Plan = "free";
+
+export function isPlan(value: unknown): value is Plan {
+  return (PLANS as readonly unknown[]).includes(value);
+}
+
+const GIGABYTE = 1024 * MEGABYTE;
+
+export interface PlanLimits {
+  /** How much video and photo the plan holds, in bytes. */
+  mediaBytes: number;
+  name: string;
+}
+
+export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
+  bound: { mediaBytes: 25 * GIGABYTE, name: "Bound" },
+  free: { mediaBytes: 250 * MEGABYTE, name: "Shelf" },
+};
+
+/** "250 MB" or "25 GB", the way the plan page says it. */
+export function formatPlanBytes(bytes: number): string {
+  if (bytes >= GIGABYTE) {
+    return `${Math.round(bytes / GIGABYTE)} GB`;
+  }
+  return `${Math.round(bytes / MEGABYTE)} MB`;
+}
+
+/** What the reader is on and how much of its room for media is taken. */
+export interface Account {
+  mediaBytesLimit: number;
+  mediaBytesUsed: number;
+  plan: Plan;
+  /** When the current plan started, ISO. */
+  since: string | null;
+}
+
+/** The one sentence a refused upload gets. */
+export function quotaMessage(plan: Plan): string {
+  const limit = formatPlanBytes(PLAN_LIMITS[plan].mediaBytes);
+  return plan === "free"
+    ? `That would take the shelf past the ${limit} of photos and video it holds; Bound holds ${formatPlanBytes(PLAN_LIMITS.bound.mediaBytes)}.`
+    : `That would take the shelf past the ${limit} of photos and video it holds.`;
+}

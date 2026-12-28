@@ -46,7 +46,8 @@ export const Route = createFileRoute("/volume/$periodKey")({
 const GROUP_STAGGER = 0.05;
 
 function VolumePage() {
-  const { volume, entries, calendar, settings, today } = Route.useLoaderData();
+  const { volume, entries, calendar, plan, settings, today } =
+    Route.useLoaderData();
   const [naming, setNaming] = useState(false);
   const isCurrent =
     periodKeyFor(today, volume.granularity) === volume.periodKey;
@@ -95,6 +96,7 @@ function VolumePage() {
         onOpenChange={setNaming}
         open={naming}
         periodKey={volume.periodKey}
+        plan={plan}
         subtitle={volume.subtitle}
         title={volume.named ? volume.title : ""}
       />

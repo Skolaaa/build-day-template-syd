@@ -8,11 +8,12 @@ import {
   type VolumePeriod,
 } from "@repo/mongo/shared";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ExportPanel } from "#/components/journal/export-panel";
 import { JournalError, Loading } from "#/components/journal/states";
 import { PageHeader } from "#/components/page-header";
+import { PlanSection } from "#/components/settings/plan-section";
 import { Bookcase } from "#/components/shelf/bookcase";
 import { ShelfOrderToggle } from "#/components/shelf/order-toggle";
 import { ThemeSwitcher } from "#/components/theme-switcher";
@@ -29,6 +30,10 @@ import { RadioGroup, RadioGroupItem } from "#/components/ui/radio-group";
 import { getSettingsPageFn, updateSettingsFn } from "#/server/journal";
 
 export const Route = createFileRoute("/settings")({
+  validateSearch: (search: Record<string, unknown>): { upgraded?: boolean } =>
+    search.upgraded === "1" || search.upgraded === true
+      ? { upgraded: true }
+      : {},
   loader: () => getSettingsPageFn(),
   component: SettingsPage,
   pendingComponent: () => <Loading what="settings" />,
@@ -51,8 +56,17 @@ const PERIOD_COPY: Record<VolumePeriod, { name: string; note: string }> = {
 };
 
 function SettingsPage() {
-  const { mediaEnabled, settings, previews, today } = Route.useLoaderData();
+  const { account, billing, mediaEnabled, settings, previews, today } =
+    Route.useLoaderData();
+  const { upgraded } = Route.useSearch();
   const router = useRouter();
+  // Back from checkout: say so once, and drop the flag from the address.
+  useEffect(() => {
+    if (upgraded) {
+      toast.success("Welcome to Bound. The shelf has room for 25 GB now.");
+      router.navigate({ replace: true, search: {}, to: "/settings" });
+    }
+  }, [router, upgraded]);
   const [period, setPeriod] = useState<VolumePeriod>(settings.volumePeriod);
   const [order, setOrder] = useState<ShelfOrder>(settings.shelfOrder);
   const [saving, setSaving] = useState(false);
@@ -87,7 +101,7 @@ function SettingsPage() {
     <main className="page-wrap rise-in px-4 py-10">
       <PageHeader
         crumbs={[{ label: "The shelf", to: "/" }, { label: "Settings" }]}
-        description="How long a volume is, which year sits on top, what light to read by, and how to take it all with you."
+        description="How long a volume is, which year sits on top, what light to read by, what plan the shelf is on, and how to take it all with you."
         title="Settings"
       />
 
@@ -180,6 +194,16 @@ function SettingsPage() {
         <p className="mt-3 text-[13px] text-ink-faint">
           Night is lamplight on the shelf, not white on black.
         </p>
+      </section>
+
+      <section className="mb-12">
+        <h2 className="section-heading">Plan</h2>
+        <p className="mt-0 mb-5 max-w-[60ch] text-[14.5px] text-ink-soft">
+          The free shelf holds every page you will ever write. Bound adds room
+          for years of photos and video and lets you bind each volume your own
+          way.
+        </p>
+        <PlanSection account={account} billing={billing} />
       </section>
 
       <section>
