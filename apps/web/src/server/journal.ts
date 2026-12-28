@@ -16,10 +16,13 @@ import {
   getSettings,
   getShelf,
   getVolume,
+  importPages,
   listEntriesByTag,
+  listEntriesForExport,
   listOnThisDay,
   listRecentEntries,
   listTags,
+  listVolumeMeta,
   saveEntry,
   searchEntries,
   setVolumeMeta,
@@ -28,6 +31,8 @@ import {
 } from "@repo/mongo/journal";
 import {
   type EntryInput,
+  IMPORT_BATCH_MAX,
+  type ImportPageInput,
   isIsoDate,
   isMood,
   isPeriodKey,
@@ -42,6 +47,7 @@ const RECENT_ON_SHELF = 6;
 const TAGS_ON_SHELF = 24;
 const SEARCH_LIMIT = 20;
 const TAG_SUGGESTIONS = 50;
+const EXPORT_PAGE_SIZE = 250;
 
 // ---------------------------------------------------------------- helpers
 
@@ -101,6 +107,15 @@ function entryInput(input: unknown): EntryInput {
     title: raw.title,
     writtenHour,
   };
+}
+
+function importPageInput(input: unknown): ImportPageInput {
+  const raw = asObject(input);
+  const base = entryInput(raw);
+  if (typeof raw.source !== "string" || raw.source.length === 0) {
+    throw new Error("Each imported page needs a source id.");
+  }
+  return { ...base, source: raw.source, writtenHour: base.writtenHour ?? null };
 }
 
 function nullableString(value: unknown, field: string): string | null {
@@ -227,6 +242,86 @@ export const updateMediaFn = createServerFn({ method: "POST" })
     );
   });
 
+// ------------------------------------------------------- import and export
+
+/** What the import page needs to know before anything is dropped on it. */
+export const getImportPageFn = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const userId = await requireUserId();
+    return await withDb(env.MONGODB_URI, async (db) => {
+      const shelf = await getShelf(db, userId, "year", readerToday());
+      return { mediaEnabled: mediaEnabled(), pageCount: shelf.stats.entries };
+    });
+  }
+);
+
+export const importPagesFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => {
+    const { pages } = asObject(input);
+    if (!Array.isArray(pages)) {
+      throw new Error("Expected a list of pages.");
+    }
+    if (pages.length > IMPORT_BATCH_MAX) {
+      throw new Error(`Import at most ${IMPORT_BATCH_MAX} pages at a time.`);
+    }
+    return { pages: pages.map(importPageInput) };
+  })
+  .handler(async ({ data }) => {
+    const userId = await requireUserId();
+    return await withDb(env.MONGODB_URI, (db) =>
+      importPages(db, userId, data.pages)
+    );
+  });
+
+/** A run of pages in full, oldest first, from after `after`; null `next` when done. */
+export const exportPagesFn = createServerFn({ method: "GET" })
+  .validator((input: unknown) => {
+    const { after } = asObject(input ?? {});
+    if (after !== undefined && after !== null && !isIsoDate(after)) {
+      throw new Error("Expected a date like 2026-09-17.");
+    }
+    return { after: typeof after === "string" ? after : null };
+  })
+  .handler(async ({ data }) => {
+    const userId = await requireUserId();
+    return await withDb(env.MONGODB_URI, async (db) => {
+      const pages = await listEntriesForExport(
+        db,
+        userId,
+        data.after,
+        EXPORT_PAGE_SIZE
+      );
+      const last = pages.at(-1);
+      return {
+        next: pages.length === EXPORT_PAGE_SIZE && last ? last.date : null,
+        pages,
+      };
+    });
+  });
+
+/** Everything in the export that is not a page: the settings and the named volumes. */
+export const exportMetaFn = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const userId = await requireUserId();
+    return await withDb(env.MONGODB_URI, async (db) => {
+      const [settings, volumes, shelf] = await Promise.all([
+        getSettings(db, userId),
+        listVolumeMeta(db, userId),
+        getShelf(db, userId, "year", readerToday()),
+      ]);
+      return {
+        mediaCount:
+          shelf.stats.entries > 0
+            ? shelf.volumes.reduce((sum, v) => sum + v.mediaCount, 0)
+            : 0,
+        pageCount: shelf.stats.entries,
+        settings,
+        volumes,
+      };
+    });
+  }
+);
+
 // ---------------------------------------------------------------- volumes
 
 export const getVolumeFn = createServerFn({ method: "GET" })
@@ -275,7 +370,12 @@ export const getSettingsPageFn = createServerFn({ method: "GET" }).handler(
         getShelf(db, userId, "month", today),
         getShelf(db, userId, "year", today),
       ]);
-      return { previews: { month, week, year }, settings, today };
+      return {
+        mediaEnabled: mediaEnabled(),
+        previews: { month, week, year },
+        settings,
+        today,
+      };
     });
   }
 );

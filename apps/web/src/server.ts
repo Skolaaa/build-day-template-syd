@@ -3,10 +3,12 @@ import { clerkMiddleware, getAuth } from "@clerk/hono";
 import { withDb } from "@repo/mongo";
 import {
   addMedia,
+  findMediaBySource,
   removeMediaByKey,
   setMediaPoster,
 } from "@repo/mongo/journal";
 import {
+  CAPTION_MAX_LENGTH,
   isMediaContentType,
   isOwnedMediaKey,
   MEDIA_MAX_BYTES,
@@ -119,12 +121,29 @@ app.post("/api/media", async (c) => {
   }
   const entryId = c.req.query("entryId") ?? "";
   const posterFor = c.req.query("posterFor");
+  const source = c.req.query("source");
+  const caption = c.req.query("caption")?.trim();
   const { body } = c.req.raw;
   if (!(entryId && body)) {
     return c.json({ error: "Missing the page or the file." }, 400);
   }
   if (posterFor && mediaKindFor(contentType) !== "image") {
     return c.json({ error: "A poster must be an image." }, 415);
+  }
+  if (caption && caption.length > CAPTION_MAX_LENGTH) {
+    return c.json(
+      { error: `A caption can be at most ${CAPTION_MAX_LENGTH} characters.` },
+      400
+    );
+  }
+  if (source) {
+    // An import that was interrupted and run again: the clip is already here.
+    const already = await withDb(c.env.MONGODB_URI, (db) =>
+      findMediaBySource(db, auth.userId, entryId, source)
+    );
+    if (already) {
+      return c.json(already);
+    }
   }
 
   const key = mediaKeyFor(auth.userId, entryId, contentType);
@@ -143,6 +162,12 @@ app.post("/api/media", async (c) => {
         key,
         kind: mediaKindFor(contentType),
       };
+      if (caption) {
+        ref.caption = caption;
+      }
+      if (source) {
+        ref.source = source;
+      }
       return await addMedia(db, auth.userId, entryId, ref);
     });
     if (!entry) {

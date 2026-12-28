@@ -7,14 +7,18 @@ import {
   addMedia,
   deleteEntry,
   ensureJournalIndexes,
+  findMediaBySource,
   getAtlas,
   getEntry,
   getEntryNeighbours,
   getSettings,
   getShelf,
   getVolume,
+  importPages,
+  listEntriesForExport,
   listOnThisDay,
   listTags,
+  listVolumeMeta,
   listVolumes,
   removeMediaByKey,
   saveEntry,
@@ -269,6 +273,130 @@ describe("volume detail", () => {
     expect(detail.entries).toEqual([]);
     expect(detail.volume.entries).toBe(0);
     expect(detail.volume.firstEntry).toBeNull();
+  });
+});
+
+describe("import and export", () => {
+  const CARLA = "user_carla";
+
+  test("new days get pages, existing days take the text on below a rule, repeats are skipped", async () => {
+    await saveEntry(
+      db,
+      CARLA,
+      page("2023-05-02", { body: "Written here first.", tags: ["home"] })
+    );
+    const first = await importPages(db, CARLA, [
+      {
+        body: "From the old journal.",
+        date: "2023-05-01",
+        mood: null,
+        source: "dayone:a",
+        tags: ["Travel"],
+        title: "Day one",
+        writtenHour: 9,
+      },
+      {
+        body: "Merged in.",
+        date: "2023-05-02",
+        mood: 2,
+        source: "dayone:b",
+        tags: ["travel"],
+        title: "Ignored title",
+        writtenHour: 10,
+      },
+    ]);
+    expect(first.map((r) => r.status)).toEqual(["created", "merged"]);
+    const merged = must(await getEntry(db, CARLA, "2023-05-02"));
+    expect(merged.body).toBe("Written here first.\n\n---\n\nMerged in.");
+    expect(merged.title).toBe("Page 2023-05-02");
+    expect(merged.tags).toEqual(["home", "travel"]);
+    expect(merged.mood).toBe(4);
+    const created = must(await getEntry(db, CARLA, "2023-05-01"));
+    expect(created.tags).toEqual(["travel"]);
+    expect(created.words).toBe(6);
+
+    const again = await importPages(db, CARLA, [
+      {
+        body: "From the old journal.",
+        date: "2023-05-01",
+        mood: null,
+        source: "dayone:a",
+        tags: [],
+        title: "",
+        writtenHour: null,
+      },
+      {
+        body: "Second entry that day.",
+        date: "2023-05-01",
+        mood: null,
+        source: "dayone:c",
+        tags: [],
+        title: "",
+        writtenHour: null,
+      },
+    ]);
+    expect(again.map((r) => r.status)).toEqual(["skipped", "merged"]);
+    expect(must(await getEntry(db, CARLA, "2023-05-01")).body).toBe(
+      "From the old journal.\n\n---\n\nSecond entry that day."
+    );
+    expect(await getEntry(db, ALICE, "2023-05-01")).toBeNull();
+  });
+
+  test("a clip attached from a source is found again and listed on the page's result", async () => {
+    const [result] = await importPages(db, CARLA, [
+      {
+        body: "With a photo.",
+        date: "2023-06-01",
+        mood: null,
+        source: "dayone:d",
+        tags: [],
+        title: "",
+        writtenHour: null,
+      },
+    ]);
+    const entryId = must(result).id;
+    const ref = { ...fakeMedia(CARLA, entryId), source: "dayone:photo-1" };
+    await addMedia(db, CARLA, entryId, ref);
+    const found = await findMediaBySource(db, CARLA, entryId, "dayone:photo-1");
+    expect(found?.media.key).toBe(ref.key);
+    expect(
+      await findMediaBySource(db, ALICE, entryId, "dayone:photo-1")
+    ).toBeNull();
+    const [repeat] = await importPages(db, CARLA, [
+      {
+        body: "With a photo.",
+        date: "2023-06-01",
+        mood: null,
+        source: "dayone:d",
+        tags: [],
+        title: "",
+        writtenHour: null,
+      },
+    ]);
+    expect(repeat?.status).toBe("skipped");
+    expect(repeat?.mediaSources).toEqual(["dayone:photo-1"]);
+  });
+
+  test("export walks every page oldest first and lists the named volumes", async () => {
+    const firstTwo = await listEntriesForExport(db, CARLA, null, 2);
+    expect(firstTwo.map((e) => e.date)).toEqual(["2023-05-01", "2023-05-02"]);
+    const rest = await listEntriesForExport(db, CARLA, "2023-05-02", 50);
+    expect(rest.map((e) => e.date)).toEqual(["2023-06-01"]);
+    expect(rest[0]?.media[0]?.source).toBe("dayone:photo-1");
+    await setVolumeMeta(db, CARLA, "2023", {
+      color: "#3f5b52",
+      subtitle: null,
+      title: "The Move",
+    });
+    expect(await listVolumeMeta(db, CARLA)).toEqual([
+      {
+        color: "#3f5b52",
+        periodKey: "2023",
+        subtitle: null,
+        title: "The Move",
+      },
+    ]);
+    expect(await listVolumeMeta(db, BOB)).toEqual([]);
   });
 });
 

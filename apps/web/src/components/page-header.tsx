@@ -10,7 +10,13 @@ import {
 } from "#/components/ui/breadcrumb";
 import { cn } from "#/lib/utils";
 
-type StaticRoute = "/" | "/atlas" | "/on-this-day" | "/settings" | "/write";
+type StaticRoute =
+  | "/"
+  | "/atlas"
+  | "/import"
+  | "/on-this-day"
+  | "/settings"
+  | "/write";
 
 /** One step of the trail above a page title. The last one is where you are. */
 export interface Crumb {

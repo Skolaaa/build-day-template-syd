@@ -3,7 +3,7 @@ import {
   Link,
   useRouter,
 } from "@tanstack/react-router";
-import { Library, PenLine } from "lucide-react";
+import { FolderInput, Library, PenLine } from "lucide-react";
 import type { ReactNode } from "react";
 import { ShelfSkeleton } from "#/components/shelf/shelf-skeleton";
 import { Button } from "#/components/ui/button";
@@ -135,15 +135,23 @@ export function EmptyShelf() {
   return (
     <EmptyNote
       action={
-        <Button asChild>
-          <Link to="/write">
-            <PenLine data-icon="inline-start" />
-            Write the first page
-          </Link>
-        </Button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button asChild>
+            <Link to="/write">
+              <PenLine data-icon="inline-start" />
+              Write the first page
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/import">
+              <FolderInput data-icon="inline-start" />
+              Bring a journal over
+            </Link>
+          </Button>
+        </div>
       }
       className="my-[6vh]"
-      description="Every bookcase starts this way. Write one page today and a volume appears with your name on it; keep going and the spine gets thicker the more you write."
+      description="Every bookcase starts this way. Write one page today and a volume appears with your name on it; or bring the years you already have from Day One or a folder of Markdown, and the shelf fills at once."
       icon={<Library />}
       title="Nothing on the shelf yet"
     />

@@ -34,6 +34,33 @@ thickness and the height are what differ. Hover pulls a book toward you.
 More in [`docs/media`](docs/media), including a
 [36-second walkthrough](docs/media/10-walkthrough.webm).
 
+## Bring a journal over, take it with you
+
+The shelf imports from the places people already keep a diary, and exports
+to a form any app can read, so nothing is locked in.
+
+- **Day One**: in Day One choose Export, then JSON, and drop the `.zip` on
+  `/import` as it comes. Entries become pages on the day they were written
+  (in the time zone they were written in), tags come along, photos and
+  videos are attached to their pages, and Day One's Markdown escaping is
+  taken off the prose. Two entries on one day become one page, one below the
+  other.
+- **A folder of Markdown**: Obsidian or Logseq daily notes, or any folder of
+  pages named by date (`2024-03-01.md`). Front matter supplies `title`,
+  `tags`, `mood` and `date`; `![[image.png]]` embeds and `![caption](path)`
+  links are attached from the same folder and taken out of the text.
+- **An export from this shelf**: `/settings` has "Download the zip": every
+  page as Markdown with front matter under `pages/<year>/`, every photo and
+  clip under `media/<date>/`, plus `volumes.json` (names and cloth colours)
+  and `settings.json`. Dropped back on `/import`, it rebuilds the shelf
+  exactly, named volumes and all.
+
+Imports never overwrite: a day that already has a page keeps it and takes
+the imported text on below a rule, and importing the same export twice
+changes nothing. The zip is read in the browser and sent in batches, so a
+few thousand entries with their photos take seconds, and a stopped import
+can be dropped again to carry on where it left off.
+
 ## Develop
 
 ```bash
@@ -62,7 +89,9 @@ bun run seed --clear    # tears out every page first
 Other commands, all from the root:
 
 - `bun run check`: Ultracite lint plus typecheck across the workspace
-- `bun test`: period keys, the shelf aggregation, media-key authorization
+- `bun run test`: period keys, the shelf aggregation, media-key authorization,
+  the import dialects and the zip round trip (`bun test` inside a workspace
+  runs just that package)
 - `bun run build`: production build of the Worker
 - `bun run deploy`: build and deploy (see below)
 

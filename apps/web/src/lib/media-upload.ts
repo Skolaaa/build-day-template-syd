@@ -9,6 +9,8 @@ export interface UploadResult {
 }
 
 interface UploadOptions {
+  /** A caption to attach straight away, as an import carries one. */
+  caption?: string;
   entryId: string;
   file: Blob;
   filename: string;
@@ -16,6 +18,8 @@ interface UploadOptions {
   /** When set, the upload is a poster still for this clip rather than a new one. */
   posterFor?: string;
   signal?: AbortSignal;
+  /** Where an imported clip came from; the same source is never attached twice. */
+  source?: string;
 }
 
 export function uploadMedia(options: UploadOptions): Promise<UploadResult> {
@@ -26,6 +30,12 @@ export function uploadMedia(options: UploadOptions): Promise<UploadResult> {
     });
     if (options.posterFor) {
       params.set("posterFor", options.posterFor);
+    }
+    if (options.source) {
+      params.set("source", options.source);
+    }
+    if (options.caption) {
+      params.set("caption", options.caption);
     }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/media?${params.toString()}`);

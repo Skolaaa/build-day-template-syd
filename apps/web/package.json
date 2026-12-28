@@ -15,6 +15,7 @@
     "generate-routes": "tsr generate",
     "preview": "vite preview",
     "seed": "bun scripts/seed.ts",
+    "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

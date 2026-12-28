@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AtlasRouteImport } from './routes/atlas'
 import { Route as DevLoginRouteImport } from './routes/dev-login'
+import { Route as ImportRouteImport } from './routes/import'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnThisDayRouteImport } from './routes/on-this-day'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -33,6 +34,11 @@ const AtlasRoute = AtlasRouteImport.update({
 const DevLoginRoute = DevLoginRouteImport.update({
   id: '/dev-login',
   path: '/dev-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ImportRoute = ImportRouteImport.update({
+  id: '/import',
+  path: '/import',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/atlas': typeof AtlasRoute
   '/dev-login': typeof DevLoginRoute
+  '/import': typeof ImportRoute
   '/login': typeof LoginRoute
   '/on-this-day': typeof OnThisDayRoute
   '/settings': typeof SettingsRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/atlas': typeof AtlasRoute
   '/dev-login': typeof DevLoginRoute
+  '/import': typeof ImportRoute
   '/login': typeof LoginRoute
   '/on-this-day': typeof OnThisDayRoute
   '/settings': typeof SettingsRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/atlas': typeof AtlasRoute
   '/dev-login': typeof DevLoginRoute
+  '/import': typeof ImportRoute
   '/login': typeof LoginRoute
   '/on-this-day': typeof OnThisDayRoute
   '/settings': typeof SettingsRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/atlas'
     | '/dev-login'
+    | '/import'
     | '/login'
     | '/on-this-day'
     | '/settings'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/atlas'
     | '/dev-login'
+    | '/import'
     | '/login'
     | '/on-this-day'
     | '/settings'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/atlas'
     | '/dev-login'
+    | '/import'
     | '/login'
     | '/on-this-day'
     | '/settings'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AtlasRoute: typeof AtlasRoute
   DevLoginRoute: typeof DevLoginRoute
+  ImportRoute: typeof ImportRoute
   LoginRoute: typeof LoginRoute
   OnThisDayRoute: typeof OnThisDayRoute
   SettingsRoute: typeof SettingsRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/dev-login'
       fullPath: '/dev-login'
       preLoaderRoute: typeof DevLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/import': {
+      id: '/import'
+      path: '/import'
+      fullPath: '/import'
+      preLoaderRoute: typeof ImportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AtlasRoute: AtlasRoute,
   DevLoginRoute: DevLoginRoute,
+  ImportRoute: ImportRoute,
   LoginRoute: LoginRoute,
   OnThisDayRoute: OnThisDayRoute,
   SettingsRoute: SettingsRoute,

@@ -10,6 +10,7 @@ import {
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { ExportPanel } from "#/components/journal/export-panel";
 import { JournalError, Loading } from "#/components/journal/states";
 import { PageHeader } from "#/components/page-header";
 import { Bookcase } from "#/components/shelf/bookcase";
@@ -50,7 +51,7 @@ const PERIOD_COPY: Record<VolumePeriod, { name: string; note: string }> = {
 };
 
 function SettingsPage() {
-  const { settings, previews, today } = Route.useLoaderData();
+  const { mediaEnabled, settings, previews, today } = Route.useLoaderData();
   const router = useRouter();
   const [period, setPeriod] = useState<VolumePeriod>(settings.volumePeriod);
   const [order, setOrder] = useState<ShelfOrder>(settings.shelfOrder);
@@ -86,7 +87,7 @@ function SettingsPage() {
     <main className="page-wrap rise-in px-4 py-10">
       <PageHeader
         crumbs={[{ label: "The shelf", to: "/" }, { label: "Settings" }]}
-        description="How long a volume is, which year sits on top, and what light to read by."
+        description="How long a volume is, which year sits on top, what light to read by, and how to take it all with you."
         title="Settings"
       />
 
@@ -173,12 +174,21 @@ function SettingsPage() {
         </div>
       </section>
 
-      <section>
+      <section className="mb-12">
         <h2 className="section-heading">Light</h2>
         <ThemeSwitcher labels />
         <p className="mt-3 text-[13px] text-ink-faint">
           Night is lamplight on the shelf, not white on black.
         </p>
+      </section>
+
+      <section>
+        <h2 className="section-heading">Your pages are yours</h2>
+        <p className="mt-0 mb-5 max-w-[60ch] text-[14.5px] text-ink-soft">
+          Nothing here is locked in. Take the whole journal away in a form any
+          app can read, or bring the years you kept elsewhere onto the shelf.
+        </p>
+        <ExportPanel mediaEnabled={mediaEnabled} />
       </section>
     </main>
   );

@@ -545,6 +545,8 @@ export interface MediaRef {
   key: string;
   kind: MediaKind;
   posterKey?: string;
+  /** Where an imported clip came from, so importing twice attaches it once. */
+  source?: string;
   width?: number;
 }
 
@@ -682,4 +684,42 @@ export interface Atlas {
   /** Entries per ISO weekday, index 0 = Monday. */
   weekdays: number[];
   weeks: AtlasWeek[];
+}
+
+// ----------------------------------------------------------------- import
+
+/** The most pages one import call carries. */
+export const IMPORT_BATCH_MAX = 100;
+
+/** What separates two entries that landed on the same day when a journal is brought over. */
+export const PAGE_BREAK = "\n\n---\n\n";
+
+/**
+ * A page as another journal had it. `source` names the record it came from
+ * (`dayone:<uuid>`, `md:<path>`), so the same export can be imported twice
+ * without doubling anything.
+ */
+export interface ImportPageInput {
+  body: string;
+  date: string;
+  mood: Mood | null;
+  source: string;
+  tags: string[];
+  title: string;
+  writtenHour: number | null;
+}
+
+export type ImportPageStatus = "created" | "merged" | "skipped";
+
+export interface ImportPageResult {
+  date: string;
+  id: string;
+  /** Sources of clips already on the page, so the import can skip them. */
+  mediaSources: string[];
+  status: ImportPageStatus;
+}
+
+/** A named or recoloured volume as it travels in an export. */
+export interface VolumeMetaExport extends VolumeMetaInput {
+  periodKey: string;
 }

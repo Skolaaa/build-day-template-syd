@@ -26,6 +26,8 @@ import {
   excerptOf,
   granularityOf,
   HEX_COLOR,
+  type ImportPageInput,
+  type ImportPageResult,
   isIsoDate,
   isMood,
   isPeriodKey,
@@ -36,6 +38,7 @@ import {
   type Mood,
   normalizeTag,
   type OnThisDayHit,
+  PAGE_BREAK,
   parseIsoDate,
   parseMediaKey,
   periodKeyFor,
@@ -54,6 +57,7 @@ import {
   VOLUME_TITLE_MAX_LENGTH,
   type Volume,
   type VolumeDetail,
+  type VolumeMetaExport,
   type VolumeMetaInput,
   type VolumePeriod,
 } from "./shared.ts";
@@ -68,6 +72,8 @@ interface EntryDocument {
   date: string;
   media: MediaDocument[];
   mood: Mood | null;
+  /** Records from other journals that were merged into this page. */
+  sources?: string[];
   tags: string[];
   title: string;
   updatedAt: Date;
@@ -89,6 +95,7 @@ interface MediaDocument {
   key: string;
   kind: MediaKind;
   posterKey?: string;
+  source?: string;
   width?: number;
 }
 
@@ -131,6 +138,7 @@ function volumeMeta(db: Db): Collection<VolumeMetaDocument> {
 export async function ensureJournalIndexes(db: Db): Promise<void> {
   await entries(db).createIndex({ date: -1, userId: 1 }, { unique: true });
   await entries(db).createIndex({ tags: 1, userId: 1 });
+  await entries(db).createIndex({ sources: 1, userId: 1 }, { sparse: true });
   // A compound text index with the user id as an equality prefix keeps search
   // scoped to one reader inside the index itself.
   await entries(db).createIndex(
@@ -169,6 +177,9 @@ function toMediaRef(doc: MediaDocument): MediaRef {
   }
   if (doc.posterKey !== undefined) {
     ref.posterKey = doc.posterKey;
+  }
+  if (doc.source !== undefined) {
+    ref.source = doc.source;
   }
   return ref;
 }
@@ -390,6 +401,176 @@ export async function saveEntry(
   return toEntry(doc);
 }
 
+/**
+ * Brings pages over from another journal. A day that has no page gets one;
+ * a day that already has a page keeps it and takes the new text on below a
+ * rule, so nothing written here is ever overwritten by an import. A source
+ * the page has already taken is skipped, which makes importing the same
+ * export twice harmless.
+ */
+export async function importPages(
+  db: Db,
+  userId: string,
+  pages: ImportPageInput[]
+): Promise<ImportPageResult[]> {
+  const clean = pages.map((page) => ({
+    ...validateEntryInput(page),
+    source: validateSource(page.source),
+  }));
+  const dates = [...new Set(clean.map((page) => page.date))];
+  const existing = new Map(
+    (
+      await entries(db)
+        .find({ date: { $in: dates }, userId })
+        .toArray()
+    ).map((doc) => [doc.date, doc])
+  );
+  const results: ImportPageResult[] = [];
+  for (const page of clean) {
+    const current = existing.get(page.date);
+    // biome-ignore lint/performance/noAwaitInLoops: pages on the same day build on each other, so they go one at a time
+    const result = await importPage(db, userId, page, current);
+    existing.set(page.date, result.doc);
+    results.push({
+      date: page.date,
+      id: result.doc._id.toHexString(),
+      mediaSources: result.doc.media.flatMap((m) =>
+        m.source ? [m.source] : []
+      ),
+      status: result.status,
+    });
+  }
+  return results;
+}
+
+const SOURCE_MAX_LENGTH = 400;
+
+function validateSource(source: unknown): string {
+  if (typeof source !== "string" || source.trim().length === 0) {
+    throw new Error("Each imported page needs a source id.");
+  }
+  if (source.length > SOURCE_MAX_LENGTH) {
+    throw new Error("A source id is too long.");
+  }
+  return source;
+}
+
+type CleanPage = ReturnType<typeof validateEntryInput> & { source: string };
+
+async function importPage(
+  db: Db,
+  userId: string,
+  page: CleanPage,
+  current: EntryDocument | undefined
+): Promise<{ doc: EntryDocument; status: ImportPageResult["status"] }> {
+  const now = new Date();
+  if (!current) {
+    const doc = await entries(db).findOneAndUpdate(
+      { date: page.date, userId },
+      {
+        $set: {
+          body: page.body,
+          mood: page.mood,
+          sources: [page.source],
+          tags: page.tags,
+          title: page.title,
+          updatedAt: now,
+          words: countWords(page.body) + countWords(page.title),
+        },
+        $setOnInsert: {
+          createdAt: now,
+          date: page.date,
+          media: [],
+          userId,
+          writtenHour: page.writtenHour,
+        },
+      },
+      { returnDocument: "after", upsert: true }
+    );
+    if (!doc) {
+      throw new Error("The page was imported but could not be read back.");
+    }
+    return { doc, status: "created" };
+  }
+  if (current.sources?.includes(page.source)) {
+    return { doc: current, status: "skipped" };
+  }
+  const body = joinBodies(current.body, page.body);
+  const title = current.title.length > 0 ? current.title : page.title;
+  const tags = [...new Set([...current.tags, ...page.tags])].slice(
+    0,
+    TAG_MAX_COUNT
+  );
+  const doc = await entries(db).findOneAndUpdate(
+    { _id: current._id, userId },
+    {
+      $addToSet: { sources: page.source },
+      $set: {
+        body,
+        mood: current.mood ?? page.mood,
+        tags,
+        title,
+        updatedAt: now,
+        words: countWords(body) + countWords(title),
+      },
+    },
+    { returnDocument: "after" }
+  );
+  if (!doc) {
+    throw new Error("The page was imported but could not be read back.");
+  }
+  return { doc, status: "merged" };
+}
+
+function joinBodies(existing: string, incoming: string): string {
+  if (incoming.trim().length === 0) {
+    return existing;
+  }
+  if (existing.trim().length === 0) {
+    return incoming;
+  }
+  const joined = `${existing.trimEnd()}${PAGE_BREAK}${incoming.trimStart()}`;
+  if (joined.length > BODY_MAX_LENGTH) {
+    throw new Error(`A page can hold at most ${BODY_MAX_LENGTH} characters.`);
+  }
+  return joined;
+}
+
+/** Every page in full, oldest first, from after `after`, for the export. */
+export async function listEntriesForExport(
+  db: Db,
+  userId: string,
+  after: string | null,
+  limit: number
+): Promise<Entry[]> {
+  const filter = after
+    ? { date: { $gt: validateDate(after) }, userId }
+    : { userId };
+  const docs = await entries(db)
+    .find(filter)
+    .sort({ date: 1 })
+    .limit(limit)
+    .toArray();
+  return docs.map(toEntry);
+}
+
+/** Every volume the reader named or recoloured, for the export. */
+export async function listVolumeMeta(
+  db: Db,
+  userId: string
+): Promise<VolumeMetaExport[]> {
+  const docs = await volumeMeta(db)
+    .find({ userId })
+    .sort({ periodKey: 1 })
+    .toArray();
+  return docs.map((doc) => ({
+    color: doc.color,
+    periodKey: doc.periodKey,
+    subtitle: doc.subtitle,
+    title: doc.title,
+  }));
+}
+
 /** Removes a page and returns the R2 keys its media occupied, for cleanup. */
 export async function deleteEntry(
   db: Db,
@@ -503,6 +684,28 @@ export async function addMedia(
     throw new Error("Unknown page.");
   }
   return toEntry(doc);
+}
+
+/** The clip an import already attached from `source`, if there is one. */
+export async function findMediaBySource(
+  db: Db,
+  userId: string,
+  entryId: string,
+  source: string
+): Promise<{ entry: Entry; media: MediaRef } | null> {
+  if (!ObjectIdCtor.isValid(entryId)) {
+    return null;
+  }
+  const doc = await entries(db).findOne({
+    _id: new ObjectIdCtor(entryId),
+    "media.source": source,
+    userId,
+  });
+  const media = doc?.media.find((m) => m.source === source);
+  if (!(doc && media)) {
+    return null;
+  }
+  return { entry: toEntry(doc), media: toMediaRef(media) };
 }
 
 /**
