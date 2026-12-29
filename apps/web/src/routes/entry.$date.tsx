@@ -43,6 +43,8 @@ import {
   ItemDescription,
   ItemMedia,
 } from "#/components/ui/item";
+import { useLastVolume } from "#/hooks/use-last-volume";
+import { carry, dayName } from "#/lib/page-motion";
 import { cn } from "#/lib/utils";
 import { deleteEntryFn, getEntryPageFn } from "#/server/journal";
 
@@ -72,6 +74,7 @@ function EntryPage() {
   const router = useRouter();
   const [editing, setEditing] = useState(entry === null);
   const volumeKey = periodKeyFor(date, settings.volumePeriod);
+  useLastVolume(volumeKey);
 
   const finish = async () => {
     await router.invalidate();
@@ -152,7 +155,10 @@ function PageView({ date, entry, onEdit, volumeKey }: PageViewProps) {
     <>
       <header className="mb-7">
         <p className="kicker m-0">{formatLongDate(date)}</p>
-        <h1 className="display-title mt-2.5 mb-0 text-[clamp(28px,4.4vw,40px)] text-ink">
+        <h1
+          className="display-title mt-2.5 mb-0 w-fit text-[clamp(28px,4.4vw,40px)] text-ink"
+          {...carry(dayName(date))}
+        >
           {entry.title || (
             <span className="text-ink-faint italic">Untitled</span>
           )}
@@ -302,7 +308,10 @@ function PageNavLink({
           <span className="text-[11px] text-ink-faint uppercase tracking-[0.12em]">
             {label}
           </span>
-          <span className="font-serif text-[17px] text-ink">
+          <span
+            className="w-fit font-serif text-[17px] text-ink"
+            {...carry(dayName(entry.date))}
+          >
             {entry.title || "Untitled"}
           </span>
           <ItemDescription className="text-[12px] text-ink-faint">

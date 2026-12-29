@@ -8,6 +8,7 @@ import Footer from "../components/footer";
 import Header from "../components/header";
 import SearchPalette from "../components/journal/search-palette";
 import { MobileTabBar } from "../components/mobile-tab-bar";
+import { PageMotion } from "../components/page-motion";
 import ThemedToaster from "../components/themed-toaster";
 import { AnalyticsIdentity } from "../integrations/analytics-identity";
 
@@ -70,6 +71,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               <SearchPalette />
               <ThemedToaster />
               <AnalyticsIdentity />
+              <PageMotion />
               <TanStackDevtools
                 config={{
                   position: "bottom-right",

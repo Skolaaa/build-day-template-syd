@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "#/components/ui/breadcrumb";
+import { carry, volumeName } from "#/lib/page-motion";
 import { cn } from "#/lib/utils";
 
 type StaticRoute =
@@ -30,7 +31,11 @@ function CrumbLink({ crumb }: { crumb: Crumb }) {
   if (crumb.volume) {
     return (
       <BreadcrumbLink asChild>
-        <Link params={{ periodKey: crumb.volume }} to="/volume/$periodKey">
+        <Link
+          params={{ periodKey: crumb.volume }}
+          to="/volume/$periodKey"
+          {...carry(volumeName(crumb.volume))}
+        >
           {crumb.label}
         </Link>
       </BreadcrumbLink>

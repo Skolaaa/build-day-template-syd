@@ -15,10 +15,17 @@ import {
 } from "@repo/mongo/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { MoodDot } from "#/components/journal/mood-dot";
 import { BASE_LEAVES, leafWindow } from "#/lib/book-motion";
+import { carryOnStage, dayName, volumeName } from "#/lib/page-motion";
 import { setSoundOn, soundOn } from "#/lib/shelf-sound";
 import { getVolumeLeavesFn } from "#/server/journal";
 import type { FlyerState, ShelfMotion } from "./shelf-motion";
@@ -267,8 +274,9 @@ function Flyer({
       className="shelf-vol"
       data-foil={binding.foil}
       data-ink={binding.ink}
+      data-vt-stage=""
       ref={ref}
-      style={binding.style}
+      style={{ ...binding.style, "--vt": volumeName(key) } as CSSProperties}
     >
       <div className="vol-back" data-part="back" />
       <div className="vol-edge vol-edge-h" data-part="top" />
@@ -408,7 +416,7 @@ function PageFace({
       <time className="page-date" dateTime={leaf.date}>
         {formatLongDate(leaf.date)}
       </time>
-      <h2 className="page-title">
+      <h2 className="page-title" {...carryOnStage(dayName(leaf.date))}>
         {leaf.title || <span className="page-untitled">Untitled</span>}
         <MoodDot mood={leaf.mood} />
       </h2>

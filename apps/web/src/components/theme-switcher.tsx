@@ -55,7 +55,13 @@ export function ThemeSwitcher({
               active ? "text-ink" : "text-ink-faint hover:text-ink-soft"
             )}
             key={key}
-            onClick={() => setMode(key)}
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              setMode(key, {
+                x: box.left + box.width / 2,
+                y: box.top + box.height / 2,
+              });
+            }}
             title={labels ? undefined : label}
             type="button"
           >

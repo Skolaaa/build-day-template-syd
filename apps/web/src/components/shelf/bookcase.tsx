@@ -10,10 +10,13 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useElementWidth } from "#/hooks/use-element-width";
+import { lastVolume, motionAllowed, volumeName } from "#/lib/page-motion";
 import {
   CASE_PADDING,
   DEFAULT_WIDTH,
@@ -21,10 +24,12 @@ import {
   rowSpan,
   type Tally,
 } from "#/lib/shelf-layout";
+import { planTravel } from "#/lib/shelf-travel";
 import { OpenBook, prefetchLeaves } from "./open-book";
 import { useShelfMotion } from "./shelf-motion";
 import { ShelfTag } from "./shelf-tag";
 import { Spine, UnopenedSpine } from "./spine";
+import { cancelTravel, collectPositions, playTravel } from "./travel";
 
 /** The settings preview draws spines at this fraction of their size. */
 const MINI_SCALE = 0.6;
@@ -84,6 +89,15 @@ export function Bookcase({
   });
   const open = (volume: Volume, viaKeyboard: boolean) => {
     if (mini) {
+      // Named before the page changes, so the spine grows into the title.
+      const spine = ref.current?.querySelector<HTMLElement>(
+        `.spine[data-key="${volume.periodKey}"]`
+      );
+      if (spine) {
+        spine.dataset.vtName = "";
+        spine.style.setProperty("--vt", volumeName(volume.periodKey));
+      }
+      lastVolume.key = volume.periodKey;
       navigate({
         params: { periodKey: volume.periodKey },
         to: "/volume/$periodKey",
@@ -94,6 +108,42 @@ export function Bookcase({
   };
   const pointedVolume =
     volumes.find((volume) => volume.periodKey === motion.pointed) ?? null;
+  // The book the reader last had the pages of carries the volume's name, so
+  // the title of that page can fold back into its spine. A book in the air
+  // carries it instead while it is out.
+  const carried = motion.flyers.some((flyer) => flyer.key === lastVolume.key)
+    ? null
+    : lastVolume.key;
+
+  // When the shelf is laid out again (turned over, divided by a different
+  // period, wrapped to a new width, a book grown thicker) the books travel
+  // to their new places. Their old places are read while the old layout is
+  // still on the page, and the plan is played once the new one is.
+  const layoutKey = useMemo(
+    () =>
+      [
+        mini ? "mini" : "full",
+        order,
+        currentPeriodKey,
+        width,
+        ...volumes.map((volume) => `${volume.periodKey}:${volume.entries}`),
+      ].join("|"),
+    [currentPeriodKey, mini, order, volumes, width]
+  );
+  const laidOut = useRef<string | null>(null);
+  const before =
+    laidOut.current !== null && laidOut.current !== layoutKey && ref.current
+      ? collectPositions(ref.current)
+      : null;
+  useLayoutEffect(() => {
+    laidOut.current = layoutKey;
+    const section = ref.current;
+    if (!(before && section) || entering || !motionAllowed()) {
+      return;
+    }
+    cancelTravel(section);
+    playTravel(section, planTravel(before, collectPositions(section)));
+  }, [before, entering, layoutKey]);
 
   // Left and right walk along the shelf, wrapping at the ends; up and down
   // step between planks, so the whole bookcase reads as one piece of
@@ -155,7 +205,7 @@ export function Bookcase({
           const split = (plankCount.get(row.tier) ?? 1) > 1;
           const closes = lastRowOfTier.get(row.tier) === row.key;
           return (
-            <div className="shelf-tier" key={row.key}>
+            <div className="shelf-tier" data-tier={row.key} key={row.key}>
               <div className="shelf-books">
                 {row.volumes.map((volume, bookIndex) => (
                   <Spine
@@ -165,6 +215,11 @@ export function Bookcase({
                     onKeyDown={onKeyDown}
                     onOpen={(viaKeyboard) => open(volume, viaKeyboard)}
                     volume={volume}
+                    vtName={
+                      volume.periodKey === carried
+                        ? volumeName(volume.periodKey)
+                        : undefined
+                    }
                   />
                 ))}
                 {row.unopened ? (

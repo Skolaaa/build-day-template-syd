@@ -24,6 +24,8 @@ import { PageBreadcrumb } from "#/components/page-header";
 import { Button } from "#/components/ui/button";
 import { ButtonGroup } from "#/components/ui/button-group";
 import { CoverEditorDialog } from "#/components/volume/cover-editor";
+import { useLastVolume } from "#/hooks/use-last-volume";
+import { carry, volumeName } from "#/lib/page-motion";
 import { getVolumeFn } from "#/server/journal";
 
 export const Route = createFileRoute("/volume/$periodKey")({
@@ -48,6 +50,7 @@ const GROUP_STAGGER = 0.05;
 function VolumePage() {
   const { volume, entries, calendar, plan, settings, today } =
     Route.useLoaderData();
+  useLastVolume(volume.periodKey);
   const [naming, setNaming] = useState(false);
   const isCurrent =
     periodKeyFor(today, volume.granularity) === volume.periodKey;
@@ -191,7 +194,10 @@ function VolumePlate({
           : periodRangeLabel(volume.periodKey)
         ).toUpperCase()}
       </p>
-      <h1 className="display-title mt-1 mb-0 text-[clamp(30px,5vw,46px)] text-ink">
+      <h1
+        className="display-title mt-1 mb-0 w-fit text-[clamp(30px,5vw,46px)] text-ink"
+        {...carry(volumeName(volume.periodKey))}
+      >
         {volume.title}
       </h1>
       {volume.subtitle ? (

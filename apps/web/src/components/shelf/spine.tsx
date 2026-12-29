@@ -58,6 +58,8 @@ interface SpineProps {
   /** Chosen; true when it was by keyboard, so focus can come back to it. */
   onOpen: (viaKeyboard: boolean) => void;
   volume: Volume;
+  /** A view-transition name, for the one book a page title folds back into. */
+  vtName?: string;
 }
 
 export function Spine({
@@ -66,10 +68,15 @@ export function Spine({
   onKeyDown,
   currentYear,
   index,
+  vtName,
 }: SpineProps) {
   const label = periodLabel(volume.periodKey);
   const binding = bindingFor(volume, currentYear);
-  const style = { ...binding.style, "--i": index } as CSSProperties;
+  const style = {
+    ...binding.style,
+    "--i": index,
+    "--vt": vtName,
+  } as CSSProperties;
   const count = plural(volume.entries, "page");
 
   return (
@@ -79,6 +86,7 @@ export function Spine({
       data-foil={binding.foil}
       data-ink={binding.ink}
       data-key={volume.periodKey}
+      data-vt-name={vtName ? "" : undefined}
       onClick={(event: MouseEvent<HTMLButtonElement>) =>
         onOpen(event.detail === 0)
       }

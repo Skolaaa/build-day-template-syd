@@ -29,7 +29,7 @@ export default function Header() {
   const shortcut = useSearchShortcutLabel();
 
   return (
-    <header className="sticky top-0 z-40 border-rule border-b bg-paper/85 backdrop-blur-md">
+    <header className="site-header sticky top-0 z-40 border-rule border-b bg-paper/85 backdrop-blur-md">
       <div className="page-wrap flex h-14 items-center gap-3">
         <Link
           className="inline-flex shrink-0 items-center gap-2.5 font-serif text-[19px] text-ink no-underline"

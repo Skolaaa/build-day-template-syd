@@ -12,6 +12,7 @@ import {
   ItemDescription,
   ItemMedia,
 } from "#/components/ui/item";
+import { carry, dayName } from "#/lib/page-motion";
 import { MoodDot } from "./mood-dot";
 import { TagLink } from "./tag-link";
 
@@ -46,7 +47,10 @@ export function EntryRow({ entry, fullDate = false }: EntryRowProps) {
             params={{ date: entry.date }}
             to="/entry/$date"
           >
-            <span className="flex items-center gap-2 font-serif text-[18px] text-ink leading-snug">
+            <span
+              className="flex items-center gap-2 font-serif text-[18px] text-ink leading-snug"
+              {...carry(dayName(entry.date))}
+            >
               {entry.title || (
                 <span className="text-ink-faint italic">Untitled</span>
               )}
